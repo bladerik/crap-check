@@ -37,7 +37,7 @@
 	},
 	"scripts": {
 		"build": "tsc -p tsconfig.build.json",
-		"test": "vitest run",
+		"test": "vitest run && node --test -- test/coverage-lcov.node.test.mjs",
 		"typecheck": "tsc -p tsconfig.json --noEmit",
 		"crap": "node dist/cli.js"
 	},
