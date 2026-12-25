@@ -173,18 +173,20 @@ function ownCalls(fn: FunctionInfo, lines: Map<number, number>): number | undefi
 	return [...records.values()].every((hits) => hits === 0) ? 0 : undefined;
 }
 
-/**
- * Whether a file's coverage looks mapped onto its source lines. Coverage of transpiled output (a
- * test runner without source maps) points at lines past the end or at blank lines. Comment lines
- * do not count against it: some reporters (node:test) list them.
- */
+/** Whether a file's reported line numbers look aligned with its source. */
 export function looksSourceMapped(sourceText: string, lines: Map<number, number> | undefined): boolean {
 	if (!lines || lines.size === 0) return true;
 	const sourceLines = sourceText.split(/\r?\n/);
-	let suspicious = 0;
+	let blanks = 0;
 	for (const line of lines.keys()) {
 		const text = sourceLines[line - 1];
-		if (text === undefined || text.trim() === '') suspicious++;
+		if (text === undefined) return false;
+		if (text.trim() === '') blanks++;
 	}
-	return suspicious / lines.size <= 0.1;
+	// node:test LCOV lists every line, including blanks. Allow a dense report with or without
+	// the empty entry after a final newline. In sparse reports, blank hits still suggest skew.
+	const dense = lines.size === sourceLines.length || (
+		sourceText.endsWith('\n') && lines.size === sourceLines.length - 1 && !lines.has(sourceLines.length)
+	);
+	return dense || blanks / lines.size <= 0.1;
 }
