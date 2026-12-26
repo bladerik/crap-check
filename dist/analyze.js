@@ -8,7 +8,7 @@ import { packageFor, thresholdFor } from './config.js';
 import { functionCoverage, looksSourceMapped } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
 import { findFunctions } from './functions.js';
-import { reviewableFileFilter, sourceFileFilter, suggestTier } from './tiers.js';
+import { sourceFileFilter, suggestTier } from './tiers.js';
 const measure = (fn, file, lines) => {
     const coverage = functionCoverage(fn, lines);
     return { ...fn, file, coverage, crap: round1(crapScore(fn.complexity, coverage)) };
@@ -135,7 +135,7 @@ export function checkChange(input, { views, moves } = parseChange(input)) {
         verdicts,
         warnings,
         changedFiles,
-        tier: suggestTier(changedFiles.filter(reviewableFileFilter(input.config)), input.config.reviewTiers),
+        tier: suggestTier(changedFiles, input.config.reviewTiers),
         failed: verdicts.some((verdict) => verdict.status === 'fail'),
         incomplete: verdicts.some((verdict) => verdict.status === 'unmeasured')
     };

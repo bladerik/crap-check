@@ -109,17 +109,19 @@ describe('checking a change', () => {
 		expect(result.tier).toBeUndefined();
 	});
 
-	it('neither scores nor suggests review for changes to tests or config only', () => {
-		const result = checkChange(
-			input({
-				changes: [
-					{ file: 'src/price.test.ts', addedLines: new Set([1]) },
-					{ file: 'src/vite.config.ts', addedLines: new Set([1]) }
-				]
-			})
-		);
-		expect(result).toMatchObject({ failed: false, verdicts: [] });
-		expect(result.tier).toBeUndefined();
+	it('does not score tests, config and workflows, but suggests the review of the tier that names them', () => {
+		const reviewTiers = [
+			{ name: 'setup', paths: ['*.config.*', 'crap.config.json', '.github/**'], reviewers: 1 },
+			{ name: 'code', paths: ['src/**/!(*.test).ts'], reviewers: 1 }
+		];
+		const suggested = (file: string) => {
+			const result = checkChange(input({ config: { ...config, reviewTiers }, changes: [{ file, addedLines: new Set([1]) }] }));
+			expect(result).toMatchObject({ failed: false, verdicts: [] });
+			return result.tier?.name;
+		};
+		expect(['vite.config.ts', 'crap.config.json', '.github/workflows/ci.yml'].map(suggested)).toEqual(['setup', 'setup', 'setup']);
+		expect(['src/price.test.ts', 'docs/guide.md'].map(suggested)).toEqual([undefined, undefined]);
+		expect(suggested('src/vite.config.ts')).toBe('code');
 	});
 
 	it('warns when coverage does not line up with the source', () => {

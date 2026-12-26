@@ -91,7 +91,7 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | `packages[].coverage` | The report the test command writes (`lcov.info` or `coverage-final.json`), relative to `root`. |
 | `concurrency` | Packages whose tests run at the same time. Default 1: a test runner usually takes every core already, and suites may share a port or a database. Try 2 when the packages are independent. |
 | `include`, `exclude` | Globs of source files. `exclude` adds to the defaults (tests, `node_modules`, builds, `.d.ts`, generated folders, `*.config.*`); set `excludeDefaults: false` to replace them. |
-| `reviewTiers` | Most demanding first; the first tier with a path matching any changed file is suggested. |
+| `reviewTiers` | Most demanding first; the first tier with a path matching any changed file is suggested. Every changed file counts, also one that is not scored (tests, `*.config.*`, workflows, text), so name what needs a review: `src/**/!(*.test).ts` leaves the tests out. |
 
 Only files inside a configured package are scored: a file without a test command could only
 count as untested.
