@@ -29,6 +29,11 @@ export function headSha(cwd: string): string {
 	return git(cwd, ['rev-parse', 'HEAD']).trim();
 }
 
+/** The content of `ref`: two commits with the same files have the same tree. */
+export function treeSha(cwd: string, ref: string): string {
+	return git(cwd, ['rev-parse', `${ref}^{tree}`]).trim();
+}
+
 /** The file at `ref`, or undefined when it did not exist there. */
 export function fileAt(cwd: string, ref: string, file: string): string | undefined {
 	try {

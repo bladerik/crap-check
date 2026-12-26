@@ -4,6 +4,8 @@ export type Options = {
 	command: 'check' | 'baseline' | 'help' | 'version';
 	all: boolean;
 	run: boolean;
+	/** Whether a stored verdict of the same code may answer instead of a test run. */
+	cache: boolean;
 	format: 'markdown' | 'json';
 	base?: string;
 	config?: string;
@@ -23,6 +25,7 @@ Options:
   --base <ref>       compare with this branch (default: config "base", origin/main)
   --ref <commit>     judge this commit, not the working tree (pre-push hook)
   --no-run           read the coverage reports on disk instead of running tests
+  --no-cache         run the tests even when the same code was checked before
   --json             JSON instead of the Markdown table
   --baseline <file>  use this baseline file
   --config <file>    another config file (default crap.config.json)
@@ -31,7 +34,7 @@ Options:
 Docs: https://github.com/bladerik/crap-check#readme`;
 
 export function parseArgs(argv: string[]): Options {
-	const options: Options = { command: 'check', all: false, run: true, format: 'markdown', limit: 20 };
+	const options: Options = { command: 'check', all: false, run: true, cache: true, format: 'markdown', limit: 20 };
 	const valueOf = (index: number) => {
 		const value = argv[index + 1];
 		if (value === undefined) throw new UsageError(`${argv[index]} needs a value`);
@@ -44,6 +47,7 @@ export function parseArgs(argv: string[]): Options {
 		else if (arg === '--version' || arg === '-v') options.command = 'version';
 		else if (arg === '--all') options.all = true;
 		else if (arg === '--no-run') options.run = false;
+		else if (arg === '--no-cache') options.cache = false;
 		else if (arg === '--json') options.format = 'json';
 		else if (arg === '--base') options.base = valueOf(i++);
 		else if (arg === '--config') options.config = valueOf(i++);

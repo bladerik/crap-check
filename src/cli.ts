@@ -5,7 +5,6 @@
  * crap-check baseline  Store the CRAP of every function at HEAD, for later checks against it.
  */
 import fs from 'node:fs';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measureFile } from './analyze.js';
 import { parseArgs, USAGE, type Options } from './args.js';
@@ -16,12 +15,8 @@ import { loadConfig, packageFor, type Config } from './config.js';
 import { fileAt, gitCommonDir, headSha, repoRoot } from './git.js';
 import { topReport } from './report.js';
 import { sourceFileFilter } from './tiers.js';
+import { version } from './version.js';
 import { workingTree } from './workingTree.js';
-
-function version(): string {
-	const manifest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../package.json');
-	return (JSON.parse(fs.readFileSync(manifest, 'utf8')) as { version: string }).version;
-}
 
 /** Every function of the project; packages that wrote no coverage report are left out and listed. */
 async function measureAll(root: string, config: Config, run: boolean) {

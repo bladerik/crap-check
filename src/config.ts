@@ -102,3 +102,16 @@ export function packageFor(config: Config, file: string): PackageConfig | undefi
 		.sort((a, b) => normalized(b.root).length - normalized(a.root).length)
 		.find((pkg) => file.startsWith(normalized(pkg.root)));
 }
+
+/**
+ * The coverage reports the check itself writes (and, when a report sits in its own folder, that
+ * folder): left over from the last run, they must not stop the next one. Paths are repo-relative.
+ */
+export function coverageOutput(config: Config): (file: string) => boolean {
+	const outputs = config.packages.map((pkg) => {
+		const report = path.posix.normalize(path.posix.join(pkg.root, pkg.coverage));
+		const folder = path.posix.dirname(report);
+		return { report, folder: folder === path.posix.normalize(pkg.root) ? undefined : `${folder}/` };
+	});
+	return (file) => outputs.some(({ report, folder }) => file === report || (folder !== undefined && file.startsWith(folder)));
+}

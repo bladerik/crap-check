@@ -9,6 +9,7 @@ Options:
   --base <ref>       compare with this branch (default: config "base", origin/main)
   --ref <commit>     judge this commit, not the working tree (pre-push hook)
   --no-run           read the coverage reports on disk instead of running tests
+  --no-cache         run the tests even when the same code was checked before
   --json             JSON instead of the Markdown table
   --baseline <file>  use this baseline file
   --config <file>    another config file (default crap.config.json)
@@ -16,7 +17,7 @@ Options:
 
 Docs: https://github.com/bladerik/crap-check#readme`;
 export function parseArgs(argv) {
-    const options = { command: 'check', all: false, run: true, format: 'markdown', limit: 20 };
+    const options = { command: 'check', all: false, run: true, cache: true, format: 'markdown', limit: 20 };
     const valueOf = (index) => {
         const value = argv[index + 1];
         if (value === undefined)
@@ -35,6 +36,8 @@ export function parseArgs(argv) {
             options.all = true;
         else if (arg === '--no-run')
             options.run = false;
+        else if (arg === '--no-cache')
+            options.cache = false;
         else if (arg === '--json')
             options.format = 'json';
         else if (arg === '--base')

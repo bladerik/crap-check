@@ -36,7 +36,9 @@ function tierLine(result) {
     const note = result.tier.note ? `. ${result.tier.note}` : '';
     return `Suggested review: **${result.tier.name}**, ${result.tier.reviewers} reviewer(s)${effort}${note}`;
 }
-export function markdownReport(result, threshold) {
+const ago = (minutes) => (minutes < 1 ? 'less than a minute ago' : minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`);
+/** `minutes`: the age of a stored result, when no tests ran this time. */
+export function markdownReport(result, threshold, minutes) {
     const lines = [];
     if (result.verdicts.length === 0) {
         lines.push('No changed JavaScript or TypeScript functions.');
@@ -58,10 +60,12 @@ export function markdownReport(result, threshold) {
     lines.push('', tierLine(result));
     for (const warning of result.warnings)
         lines.push('', `Warning: ${warning}`);
+    if (minutes !== undefined)
+        lines.push('', `Same code checked ${ago(minutes)}: this is that result, no tests ran now (--no-cache runs them again).`);
     return lines.join('\n');
 }
-export function jsonReport(result) {
-    return JSON.stringify(result, null, 2);
+export function jsonReport(result, minutes) {
+    return JSON.stringify({ ...result, checkedMinutesAgo: minutes }, null, 2);
 }
 /** `--all`: the worst functions of the project, like a classic CRAP report. */
 export function topReport(functions, limit) {

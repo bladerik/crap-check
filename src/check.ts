@@ -4,9 +4,10 @@ import picomatch from 'picomatch';
 import { checkChange, parseChange, scoredChanges, type CheckInput, type CheckResult } from './analyze.js';
 import type { Options } from './args.js';
 import { baselinePath, readBaseline } from './baseline.js';
+import { cacheKey, readVerdict, writeVerdict } from './cache.js';
 import { collectCoverage } from './collect.js';
 import { needsCoverage, type Verdict } from './compare.js';
-import { CONFIG_FILE, packageFor, type Config } from './config.js';
+import { CONFIG_FILE, coverageOutput, packageFor, type Config } from './config.js';
 import type { LineCoverage } from './coverage.js';
 import { changedFiles, filesAt, gitCommonDir, mergeBase, uncommittedFiles, type FileChange } from './git.js';
 import { jsonReport, markdownReport } from './report.js';
@@ -29,19 +30,6 @@ function assertCommitted(root: string, config: Config, options: Options, sources
 	if (dirty.length === 0) return;
 	const listed = dirty.slice(0, 5).join(', ') + (dirty.length > 5 ? ', …' : '');
 	throw new Error(`uncommitted changes in ${roots.join(', ')} (${listed}): commit or stash them first; the tests run on the working tree`);
-}
-
-/**
- * The coverage reports the check itself writes (and, when a report sits in its own folder, that
- * folder): left over from the last run, they must not stop the next one. Paths are repo-relative.
- */
-export function coverageOutput(config: Config): (file: string) => boolean {
-	const outputs = config.packages.map((pkg) => {
-		const report = path.posix.normalize(path.posix.join(pkg.root, pkg.coverage));
-		const folder = path.posix.dirname(report);
-		return { report, folder: folder === path.posix.normalize(pkg.root) ? undefined : `${folder}/` };
-	});
-	return (file) => outputs.some(({ report, folder }) => file === report || (folder !== undefined && file.startsWith(folder)));
 }
 
 type Measurement = Pick<CheckInput, 'coverage' | 'unmeasured' | 'coverageOf'> & { warnings: string[] };
@@ -101,6 +89,20 @@ function readersFor(root: string, baseSha: string, ref: string | undefined, chan
 	return { readBase, readCurrent: (file) => head.get(file) };
 }
 
+type Finished = { result: CheckResult; minutes?: number };
+
+/** A check that needs tests: the stored result of the same code, or a fresh one, stored for next time. */
+async function reuseOrRun(input: Omit<CheckInput, 'coverage'>, baseSha: string, options: Options, run: () => Promise<CheckResult>): Promise<Finished> {
+	const root = input.repoRoot;
+	const key = cacheKey(input, baseSha, options.ref);
+	const stored = key && options.cache ? readVerdict(root, key) : undefined;
+	if (stored) return stored;
+	const result = await run();
+	// Code edited or dependencies installed while the tests ran: the result belongs to neither state.
+	if (key && cacheKey(input, baseSha, options.ref) === key) writeVerdict(root, key, result);
+	return { result };
+}
+
 export async function runCheck(root: string, config: Config, options: Options): Promise<number> {
 	const baseSha = mergeBase(root, options.base ?? config.base, options.ref);
 	const changes = changedFiles(root, baseSha, options.ref);
@@ -114,20 +116,24 @@ export async function runCheck(root: string, config: Config, options: Options): 
 	};
 	const parsed = parseChange(input);
 	const judge: Judge = (measured) => checkChange({ ...input, ...measured }, parsed);
+	const judgeMeasured = (measured: Measurement) => {
+		const result = judge(measured);
+		return { ...result, warnings: [...measured.warnings, ...result.warnings] };
+	};
 	// Judged at 0% coverage first: tests run only where coverage could change a verdict, so a copy
 	// edit, a simple function or an old one that did not get more complex costs no test run.
 	const atZero = judge({ coverage: new Map() });
-	assertCommitted(root, config, options, filesOf(atZero.verdicts));
+	const touched = filesOf(atZero.verdicts);
+	assertCommitted(root, config, options, touched);
 	const pending = pendingFiles(atZero, config.threshold);
-	// --no-run reads the reports on disk for every touched file: they cost nothing.
-	const collected: Measurement = !options.run
-		? await collectCoverage({ root, config, files: filesOf(atZero.verdicts), mode: 'test', run: false, tree })
-		: pending.length
-			? await measureLazily(tree, input, judge, pending)
-			: { coverage: new Map(), warnings: [], coverageOf: () => 'none' };
-	const result = judge(collected);
-	result.warnings.unshift(...collected.warnings);
-	console.log(options.format === 'json' ? jsonReport(result) : markdownReport(result, config.threshold));
+	const check = async (): Promise<Finished> => {
+		// Reads the reports on disk for every touched file: they cost nothing.
+		if (!options.run) return { result: judgeMeasured(await collectCoverage({ root, config, files: touched, mode: 'test', run: false, tree })) };
+		if (pending.length === 0) return { result: judgeMeasured({ coverage: new Map(), warnings: [], coverageOf: () => 'none' }) };
+		return reuseOrRun(input, baseSha, options, async () => judgeMeasured(await measureLazily(tree, input, judge, pending)));
+	};
+	const { result, minutes } = await check();
+	console.log(options.format === 'json' ? jsonReport(result, minutes) : markdownReport(result, config.threshold, minutes));
 	if (result.failed) return 1;
 	return result.incomplete ? 2 : 0;
 }

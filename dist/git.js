@@ -12,6 +12,10 @@ export function mergeBase(cwd, base, ref = 'HEAD') {
 export function headSha(cwd) {
     return git(cwd, ['rev-parse', 'HEAD']).trim();
 }
+/** The content of `ref`: two commits with the same files have the same tree. */
+export function treeSha(cwd, ref) {
+    return git(cwd, ['rev-parse', `${ref}^{tree}`]).trim();
+}
 /** The file at `ref`, or undefined when it did not exist there. */
 export function fileAt(cwd, ref, file) {
     try {

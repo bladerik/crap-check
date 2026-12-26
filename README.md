@@ -87,6 +87,7 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | `packages[].testsDepth` | `{tests}`: 1 = tests that mention a changed module; 2 (default) = also tests of modules that mention it. |
 | `packages[].testAll` | Runs the whole suite with coverage, for `baseline` and `--all`. |
 | `packages[].coverage` | The report the test command writes (`lcov.info` or `coverage-final.json`), relative to `root`. |
+| `concurrency` | Packages whose tests run at the same time. Default 1: a test runner usually takes every core already, and suites may share a port or a database. Try 2 when the packages are independent. |
 | `include`, `exclude` | Globs of source files. `exclude` adds to the defaults (tests, `node_modules`, builds, `.d.ts`, generated folders, `*.config.*`); set `excludeDefaults: false` to replace them. |
 | `reviewTiers` | Most demanding first; the first tier with a path matching any changed file is suggested. |
 
@@ -147,6 +148,7 @@ npx crap-check baseline   # store the CRAP of every function at HEAD (run on the
 | `--base <ref>` | Compare with another branch. |
 | `--ref <commit>` | Judge this commit instead of the working tree (what a pre-push hook needs). Config comes from that commit too. Tests run on the working tree, so uncommitted files in the checked packages (untracked included; docs and the coverage report aside) stop the check with exit 2. |
 | `--no-run` | Do not run tests; read the coverage reports already on disk. |
+| `--no-cache` | Run the tests even when the same code was checked before (see "Checking the same code twice"). |
 | `--json` | JSON instead of the Markdown table. |
 | `--baseline <file>` | Use this baseline file instead of the cached one. |
 | `--output <file>` | Where `baseline` writes (default: the cache). |
@@ -204,6 +206,22 @@ few test files:
 	"coverage": "coverage/lcov.info"
 }
 ```
+
+### Checking the same code twice
+
+A check that ran tests stores its verdict in the repository's git directory. The next check of the
+same code, usually the pre-push hook after a run by hand, prints that report at once and says so:
+"Same code checked 4 minutes ago". Nothing is reused unless all of this is the same:
+
+- the committed files (a working tree with any uncommitted or untracked file runs the tests), the
+  merge base, the config and the baseline;
+- the crap-check and Node versions, `NODE_ENV`, `NODE_OPTIONS`, and what the package manager last
+  installed;
+- the checkout, and the last two hours.
+
+What it cannot see is everything else a test may read: ignored files such as `.env`, a database, a
+service. After such a change use `--no-cache`. A check without a full verdict, or one that failed
+beside a warning such as failing tests, is never reused. The newest 20 verdicts are kept.
 
 ### Changed functions and the baseline
 
