@@ -11,14 +11,16 @@ function resultCell(verdict) {
     const icon = verdict.status === 'ok' ? '✓' : '✗';
     return verdict.reason ? `${icon} ${verdict.kind}: ${verdict.reason}` : `${icon} ${verdict.kind}`;
 }
+/** The limits these functions were judged against: `30`, or `10 and 30` when packages differ. */
+const limitsOf = (verdicts) => [...new Set(verdicts.map((verdict) => verdict.threshold))].sort((a, b) => a - b).join(' and ');
 /** Old functions over the threshold that passed because they did not get more complex. */
-function letThroughLines(verdicts, threshold) {
+function letThroughLines(verdicts) {
     const warned = verdicts.filter((verdict) => verdict.status === 'warn');
     if (warned.length === 0)
         return [];
     return [
         '',
-        `Let through, not blocked: ${warned.length} existing function(s) over CRAP ${threshold} that did not get more complex. Tell the user; a test is the fix.`,
+        `Let through, not blocked: ${warned.length} existing function(s) over CRAP ${limitsOf(warned)} that did not get more complex. Tell the user; a test is the fix.`,
         ...warned.map((verdict) => `- \`${escapeCell(`${verdict.file}:${verdict.startLine}`)}\` ${escapeCell(verdict.name)}: ${verdict.reason}`)
     ];
 }
@@ -38,7 +40,7 @@ function tierLine(result) {
 }
 const ago = (minutes) => (minutes < 1 ? 'less than a minute ago' : minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`);
 /** `minutes`: the age of a stored result, when no tests ran this time. */
-export function markdownReport(result, threshold, minutes) {
+export function markdownReport(result, minutes) {
     const lines = [];
     if (result.verdicts.length === 0) {
         lines.push('No changed JavaScript or TypeScript functions.');
@@ -52,10 +54,10 @@ export function markdownReport(result, threshold, minutes) {
         const notMeasured = unmeasured ? `, ${unmeasured} not measured` : '';
         const byComplexity = result.verdicts.filter((verdict) => verdict.measured === false).length;
         const withoutTests = byComplexity ? ` ${byComplexity} decided by complexity alone, without running tests.` : '';
-        lines.push('', `${result.verdicts.length} function(s) checked against CRAP ${threshold}: ${failed} failed, ${warned} let through${notMeasured}.${withoutTests}`);
+        lines.push('', `${result.verdicts.length} function(s) checked against CRAP ${limitsOf(result.verdicts)}: ${failed} failed, ${warned} let through${notMeasured}.${withoutTests}`);
         if (unmeasured)
             lines.push('', 'Not measured: fix the test setup (see the warning below) and run again; the check exits 2 until then.');
-        lines.push(...letThroughLines(result.verdicts, threshold));
+        lines.push(...letThroughLines(result.verdicts));
     }
     lines.push('', tierLine(result));
     for (const warning of result.warnings)

@@ -85,6 +85,7 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | `packages[].test` | Runs the tests for the change, with coverage. `{files}` becomes the changed files, `{tests}` the test files that mention them, both relative to `root`. |
 | `packages[].testFirst` | Optional quicker first run, usually `vitest run … {tests}`. What passes with its coverage passes; `test` runs only for files where something still fails. See "Which tests run". |
 | `packages[].tests` | Globs of test files for `{tests}`. Default `**/*.{test,spec}.*`. |
+| `packages[].threshold` | CRAP limit for the files of this package, instead of the global one. |
 | `packages[].testsDepth` | `{tests}`: 1 = tests that mention a changed module; 2 (default) = also tests of modules that mention it. |
 | `packages[].testAll` | Runs the whole suite with coverage, for `baseline` and `--all`. |
 | `packages[].coverage` | The report the test command writes (`lcov.info` or `coverage-final.json`), relative to `root`. |

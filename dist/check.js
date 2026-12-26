@@ -32,7 +32,7 @@ function assertCommitted(root, config, options, sources) {
 }
 const filesOf = (verdicts) => [...new Set(verdicts.map((verdict) => verdict.file))];
 /** Files with a verdict that coverage could still change. */
-const pendingFiles = (result, threshold) => filesOf(result.verdicts.filter((verdict) => needsCoverage(verdict, threshold)));
+const pendingFiles = (result) => filesOf(result.verdicts.filter(needsCoverage));
 /** The coverage of these repo-relative files only, as one run measured them; absent files stay absent. */
 function coverageOfFiles(root, from, files, into) {
     for (const file of files) {
@@ -56,7 +56,7 @@ async function measureLazily(tree, input, judge, pending) {
     const collect = (files, mode) => collectCoverage({ root, config, files, mode, run: true, tree });
     const first = pending.filter((file) => packageFor(config, file)?.testFirst);
     const narrow = first.length ? await collect(first, 'testFirst') : { coverage: new Map(), warnings: [], reported: [] };
-    const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage }), config.threshold));
+    const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage })));
     const reported = new Set(narrow.reported);
     for (const file of first)
         if (!failing.has(file) && reported.has(packageFor(config, file).root))
@@ -116,7 +116,7 @@ export async function runCheck(root, config, options) {
     const atZero = judge({ coverage: new Map() });
     const touched = filesOf(atZero.verdicts);
     assertCommitted(root, config, options, touched);
-    const pending = pendingFiles(atZero, config.threshold);
+    const pending = pendingFiles(atZero);
     const check = async () => {
         // Reads the reports on disk for every touched file: they cost nothing.
         if (!options.run)
@@ -126,7 +126,7 @@ export async function runCheck(root, config, options) {
         return reuseOrRun(input, baseSha, options, async () => judgeMeasured(await measureLazily(tree, input, judge, pending)));
     };
     const { result, minutes } = await check();
-    console.log(options.format === 'json' ? jsonReport(result, minutes) : markdownReport(result, config.threshold, minutes));
+    console.log(options.format === 'json' ? jsonReport(result, minutes) : markdownReport(result, minutes));
     if (result.failed)
         return 1;
     return result.incomplete ? 2 : 0;

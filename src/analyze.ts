@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { Baseline } from './baseline.js';
 import { judge, needsCoverage, pairFunctions, touchedFunctions, withoutCoverage, type BaseFunction, type Match, type Measured, type Verdict } from './compare.js';
-import { packageFor, type Config, type ReviewTier } from './config.js';
+import { packageFor, thresholdFor, type Config, type ReviewTier } from './config.js';
 import { functionCoverage, looksSourceMapped, type LineCoverage } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
 import { findFunctions, type FunctionInfo } from './functions.js';
@@ -134,7 +134,7 @@ function unmeasuredIn(input: CheckInput): (verdict: Verdict) => Verdict {
 	const fromThatRun = (file: string) => (input.coverageOf?.(file) ?? 'full') === 'full';
 	return (verdict) => {
 		if (!roots.has(packageFor(input.config, verdict.file)?.root ?? '') || !fromThatRun(verdict.file)) return verdict;
-		if (needsCoverage(verdict, input.config.threshold)) return { ...verdict, status: 'unmeasured', reason: 'no coverage report' };
+		if (needsCoverage(verdict)) return { ...verdict, status: 'unmeasured', reason: 'no coverage report' };
 		// Another package's tests ran it: a measured pass.
 		return verdict.status === 'ok' && verdict.coverage > 0 ? verdict : withoutCoverage(verdict);
 	};
@@ -179,7 +179,7 @@ export function checkChange(input: CheckInput, { views, moves }: ParsedChange = 
 	const verdicts = views
 		.flatMap((view) =>
 			touchedFunctions(view.head, view.change.addedLines).map((fn) =>
-				judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold, input.config.strict)
+				judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), thresholdFor(input.config, view.change.file), input.config.strict)
 			)
 		)
 		.map(unmeasuredIn(input))

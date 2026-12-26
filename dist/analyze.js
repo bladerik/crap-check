@@ -4,7 +4,7 @@
  */
 import path from 'node:path';
 import { judge, needsCoverage, pairFunctions, touchedFunctions, withoutCoverage } from './compare.js';
-import { packageFor } from './config.js';
+import { packageFor, thresholdFor } from './config.js';
 import { functionCoverage, looksSourceMapped } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
 import { findFunctions } from './functions.js';
@@ -89,7 +89,7 @@ function unmeasuredIn(input) {
     return (verdict) => {
         if (!roots.has(packageFor(input.config, verdict.file)?.root ?? '') || !fromThatRun(verdict.file))
             return verdict;
-        if (needsCoverage(verdict, input.config.threshold))
+        if (needsCoverage(verdict))
             return { ...verdict, status: 'unmeasured', reason: 'no coverage report' };
         // Another package's tests ran it: a measured pass.
         return verdict.status === 'ok' && verdict.coverage > 0 ? verdict : withoutCoverage(verdict);
@@ -126,7 +126,7 @@ export function checkChange(input, { views, moves } = parseChange(input)) {
         .filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
         .map((view) => `${view.change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
     const verdicts = views
-        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold, input.config.strict)))
+        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), thresholdFor(input.config, view.change.file), input.config.strict)))
         .map(unmeasuredIn(input))
         .map(lazyIn(input))
         .sort((a, b) => severity[a.status] - severity[b.status] || b.crap - a.crap);

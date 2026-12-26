@@ -39,6 +39,10 @@ export function loadConfig(repoRoot, file = CONFIG_FILE, readText) {
     if (!Array.isArray(config.packages) || config.packages.length === 0) {
         throw new Error(`${file}: "packages" must list at least one package`);
     }
+    for (const { threshold } of [config, ...config.packages]) {
+        if (threshold !== undefined && !(typeof threshold === 'number' && threshold > 0))
+            throw new Error(`${file}: "threshold" must be a number over 0`);
+    }
     if (!Number.isInteger(config.concurrency) || config.concurrency < 1) {
         throw new Error(`${file}: "concurrency" must be a whole number from 1`);
     }
@@ -51,6 +55,8 @@ export function packageFor(config, file) {
         .sort((a, b) => normalized(b.root).length - normalized(a.root).length)
         .find((pkg) => file.startsWith(normalized(pkg.root)));
 }
+/** The CRAP limit for a repo-relative file: its package's own, or the global one. */
+export const thresholdFor = (config, file) => packageFor(config, file)?.threshold ?? config.threshold;
 /**
  * The coverage reports the check itself writes (and, when a report sits in its own folder, that
  * folder): left over from the last run, they must not stop the next one. Paths are repo-relative.

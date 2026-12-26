@@ -74,7 +74,7 @@ describe('checking a change', () => {
 		const baseline = { sha: 'abc', createdAt: '', files: { 'src/billing/price.ts': [{ name: 'price', bodyHash: 'x', complexity: 6, crap: 10 }] } };
 		const result = checkChange(input({ baseline, readBase: () => branchy }));
 		expect(result.verdicts[0]).toMatchObject({ status: 'warn', base: { crap: 10, complexity: 6 } });
-		expect(markdownReport(result, 30)).toContain('Let through, not blocked: 1 existing function(s) over CRAP 30');
+		expect(markdownReport(result)).toContain('Let through, not blocked: 1 existing function(s) over CRAP 30');
 		const simpler = branchy.replace(' || seats === 0', '');
 		expect(checkChange(input({ readBase: () => simpler })).verdicts[0]).toMatchObject({ status: 'fail' });
 	});
@@ -130,13 +130,13 @@ describe('checking a change', () => {
 
 describe('the report', () => {
 	it('is a Markdown table with the review suggestion', () => {
-		const text = markdownReport(checkChange(input()), 30);
+		const text = markdownReport(checkChange(input()));
 		expect(text).toContain('| 42.0 | 6 | 0% | `src/billing/price.ts:1` price | ✗ new: new function over 30 |');
 		expect(text).toContain('1 function(s) checked against CRAP 30: 1 failed, 0 let through.');
 		expect(text).toContain('Suggested review: **billing**, 2 reviewer(s), xhigh');
 	});
 
 	it('says so when no function changed', () => {
-		expect(markdownReport(checkChange(input({ changes: [] })), 30)).toContain('No changed JavaScript or TypeScript functions.');
+		expect(markdownReport(checkChange(input({ changes: [] })))).toContain('No changed JavaScript or TypeScript functions.');
 	});
 });

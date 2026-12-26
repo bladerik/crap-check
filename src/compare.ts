@@ -21,6 +21,8 @@ export type Match = { kind: Kind; base?: BaseFunction };
 export type Verdict = Measured & {
 	kind: Kind;
 	status: Status;
+	/** The CRAP limit it was judged against. */
+	threshold: number;
 	base?: BaseFunction;
 	reason?: string;
 	/** false: no tests ran for its file, because no coverage could change the verdict. */
@@ -141,10 +143,10 @@ function judgeExisting(fn: Measured, base: BaseFunction, threshold: number, stri
 export function judge(fn: Measured, match: Match, threshold: number, strict = false): Verdict {
 	if (match.kind === 'new' || !match.base) {
 		return fn.crap <= threshold
-			? { ...fn, kind: 'new', status: 'ok' }
-			: { ...fn, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
+			? { ...fn, threshold, kind: 'new', status: 'ok' }
+			: { ...fn, threshold, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
 	}
-	return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
+	return { ...fn, threshold, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
 }
 
 /**
@@ -152,8 +154,8 @@ export function judge(fn: Measured, match: Match, threshold: number, strict = fa
  * at 0% passes at any coverage, one more complex than the threshold fails at any, and an old one that
  * did not get more complex cannot fail unless `strict` (coverage only decides whether it is let through).
  */
-export function needsCoverage(verdict: Verdict, threshold: number): boolean {
-	return verdict.status === 'fail' && verdict.complexity <= threshold;
+export function needsCoverage(verdict: Verdict): boolean {
+	return verdict.status === 'fail' && verdict.complexity <= verdict.threshold;
 }
 
 /** A verdict reached without coverage of its own: a let through becomes a pass that says so. */

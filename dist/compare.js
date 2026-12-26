@@ -112,18 +112,18 @@ function judgeExisting(fn, base, threshold, strict) {
 export function judge(fn, match, threshold, strict = false) {
     if (match.kind === 'new' || !match.base) {
         return fn.crap <= threshold
-            ? { ...fn, kind: 'new', status: 'ok' }
-            : { ...fn, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
+            ? { ...fn, threshold, kind: 'new', status: 'ok' }
+            : { ...fn, threshold, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
     }
-    return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
+    return { ...fn, threshold, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
 }
 /**
  * Whether coverage could change this verdict. Coverage only lowers CRAP, so a function that passes
  * at 0% passes at any coverage, one more complex than the threshold fails at any, and an old one that
  * did not get more complex cannot fail unless `strict` (coverage only decides whether it is let through).
  */
-export function needsCoverage(verdict, threshold) {
-    return verdict.status === 'fail' && verdict.complexity <= threshold;
+export function needsCoverage(verdict) {
+    return verdict.status === 'fail' && verdict.complexity <= verdict.threshold;
 }
 /** A verdict reached without coverage of its own: a let through becomes a pass that says so. */
 export function withoutCoverage(verdict) {

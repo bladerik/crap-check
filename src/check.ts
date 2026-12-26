@@ -40,8 +40,7 @@ type Judge = (measured: Partial<CheckInput> & Pick<CheckInput, 'coverage'>) => C
 const filesOf = (verdicts: Verdict[]) => [...new Set(verdicts.map((verdict) => verdict.file))];
 
 /** Files with a verdict that coverage could still change. */
-const pendingFiles = (result: CheckResult, threshold: number) =>
-	filesOf(result.verdicts.filter((verdict) => needsCoverage(verdict, threshold)));
+const pendingFiles = (result: CheckResult) => filesOf(result.verdicts.filter(needsCoverage));
 
 /** The coverage of these repo-relative files only, as one run measured them; absent files stay absent. */
 function coverageOfFiles(root: string, from: LineCoverage, files: Iterable<string>, into: LineCoverage): void {
@@ -67,7 +66,7 @@ async function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverag
 		collectCoverage({ root, config, files, mode, run: true, tree });
 	const first = pending.filter((file) => packageFor(config, file)?.testFirst);
 	const narrow = first.length ? await collect(first, 'testFirst') : { coverage: new Map() as LineCoverage, warnings: [] as string[], reported: [] as string[] };
-	const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage }), config.threshold));
+	const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage })));
 	const reported = new Set(narrow.reported);
 	for (const file of first) if (!failing.has(file) && reported.has(packageFor(config, file)!.root)) partial.add(file);
 	const coverage: LineCoverage = new Map();
@@ -125,7 +124,7 @@ export async function runCheck(root: string, config: Config, options: Options): 
 	const atZero = judge({ coverage: new Map() });
 	const touched = filesOf(atZero.verdicts);
 	assertCommitted(root, config, options, touched);
-	const pending = pendingFiles(atZero, config.threshold);
+	const pending = pendingFiles(atZero);
 	const check = async (): Promise<Finished> => {
 		// Reads the reports on disk for every touched file: they cost nothing.
 		if (!options.run) return { result: judgeMeasured(await collectCoverage({ root, config, files: touched, mode: 'test', run: false, tree })) };
@@ -133,7 +132,7 @@ export async function runCheck(root: string, config: Config, options: Options): 
 		return reuseOrRun(input, baseSha, options, async () => judgeMeasured(await measureLazily(tree, input, judge, pending)));
 	};
 	const { result, minutes } = await check();
-	console.log(options.format === 'json' ? jsonReport(result, minutes) : markdownReport(result, config.threshold, minutes));
+	console.log(options.format === 'json' ? jsonReport(result, minutes) : markdownReport(result, minutes));
 	if (result.failed) return 1;
 	return result.incomplete ? 2 : 0;
 }

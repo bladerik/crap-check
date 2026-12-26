@@ -127,6 +127,26 @@ describe('running tests only where coverage could change a verdict', () => {
 		expect(fs.readFileSync(path.join(repo, 'order'), 'utf8')).toBe('start\nend\nstart\nend\n');
 	});
 
+	it("judges a package's files by its own threshold, in the verdict, in which tests run and in the report", async () => {
+		const pkg = (root: string, rest: object) => ({ root, coverage: 'lcov.info', test: 'touch ran; echo > lcov.info', ...rest });
+		write('strict/four.ts', branchy.replace(" || seats === 0", '').replace('price', 'four')); // complexity 5: CRAP 30 untested
+		write('loose/four.ts', branchy.replace(" || seats === 0", '').replace('price', 'four'));
+		configure([pkg('strict', { threshold: 10 }), pkg('loose', {})]);
+		commit('two packages');
+		expect(await run()).toBe(1);
+		expect([ran('strict/ran'), ran('loose/ran')]).toEqual([true, false]);
+		const text = output.join('\n');
+		expect(text).toContain('| 30.0 | 5 | 0% | `strict/four.ts:1` four | ✗ new: new function over 10 |');
+		expect(text).toContain('`loose/four.ts:1` four | ✓ new: passes at any coverage |');
+		expect(text).toContain('2 function(s) checked against CRAP 10 and 30: 1 failed');
+	});
+
+	it('refuses a threshold that is not a number: it would judge nothing', async () => {
+		configure([{ root: '.', coverage: 'lcov.info', threshold: '10' }]);
+		expect(await run()).toBe(2);
+		expect(output.join('\n')).toContain('"threshold" must be a number over 0');
+	});
+
 	it('refuses a concurrency that would run nothing', async () => {
 		write('crap.config.json', JSON.stringify({ base: 'main', concurrency: 0 }));
 		expect(await run()).toBe(2);
