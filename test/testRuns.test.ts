@@ -1,0 +1,183 @@
+/** Which tests a check runs: none where coverage cannot matter, `testFirst`, then `test`, per package. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { branchy, commit, configure, full, git, output, repo, run, write } from './repo.js';
+
+describe('running tests only where coverage could change a verdict', () => {
+	const ran = (marker: string) => fs.existsSync(path.join(repo, marker));
+	const writes = (lines: string, marker: string) => `touch ${marker}; printf 'SF:src/price.ts\\n${lines}end_of_record\\n' > lcov.info`;
+
+	it('runs no tests for functions that pass at any coverage', async () => {
+		configure({ test: 'touch ran; exit 1' });
+		write('src/add.ts', 'export function add(a, b) {\n\treturn a + b + 1;\n}\n');
+		write('src/twice.ts', 'export const twice = (n) => (n > 0 ? n * 2 : 0);\n');
+		commit('simple');
+		expect(await run()).toBe(0);
+		expect(ran('ran')).toBe(false);
+		expect(output.join('\n')).toContain('| – | 1 | – | `src/add.ts:1` add | ✓ changed: passes at any coverage |');
+		expect(output.join('\n')).toContain('2 decided by complexity alone, without running tests.');
+	});
+
+	it('runs no tests for an old function that did not get more complex, and does not claim it is let through', async () => {
+		git('checkout', '-q', 'main');
+		write('src/price.ts', branchy);
+		commit('price');
+		git('checkout', '-qb', 'edit');
+		configure({ test: 'touch ran; exit 1' });
+		write('src/price.ts', branchy.replace('return 1;', 'return 10;'));
+		commit('edit price');
+		expect(await run()).toBe(0);
+		expect(ran('ran')).toBe(false);
+		expect(output.join('\n')).toContain('| – | 6 | – | `src/price.ts:1` price | ✓ changed: not more complex; not measured (it cannot fail) |');
+		expect(output.join('\n')).not.toContain('Let through');
+	});
+
+	it('still fails without tests what no coverage can pass', async () => {
+		configure({ test: 'touch ran; exit 1' });
+		const huge = `export function huge(x) {\n${Array.from({ length: 31 }, (_, i) => `\tif (x === ${i}) return ${i};`).join('\n')}\n\treturn -1;\n}\n`;
+		write('src/huge.ts', huge);
+		commit('huge');
+		expect(await run()).toBe(1);
+		expect(ran('ran')).toBe(false);
+		expect(output.join('\n')).toContain('| – | 32 | – | `src/huge.ts:1` huge | ✗ new: new function over 30 |');
+	});
+
+	it('stops after testFirst when its coverage passes what needed coverage', async () => {
+		configure({ testFirst: writes(full, 'first'), test: 'touch wide; exit 1' });
+		write('src/price.ts', branchy);
+		commit('price');
+		expect(await run()).toBe(0);
+		expect([ran('first'), ran('wide')]).toEqual([true, false]);
+		expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `src/price.ts:1` price | ✓ new |');
+	});
+
+	it('runs test for what testFirst could not pass, and judges by its coverage', async () => {
+		configure({ testFirst: writes('DA:2,0\\n', 'first'), test: writes(full, 'wide') });
+		write('src/price.ts', branchy);
+		commit('price');
+		expect(await run()).toBe(0);
+		expect([ran('first'), ran('wide')]).toEqual([true, true]);
+		expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `src/price.ts:1` price | ✓ new |');
+	});
+
+	it('runs the packages one after another by default, and at the same time with "concurrency", with the same report', async () => {
+		const pkg = (root: string) => ({
+			root,
+			coverage: 'lcov.info',
+			test: `echo start ${root} >> ../order; sleep ${root === 'a' ? 0.4 : 0.1}; echo end ${root} >> ../order; printf 'SF:price.ts\\n${full}end_of_record\\n' > lcov.info; exit ${root === 'a' ? 1 : 0}`
+		});
+		const packages = [pkg('a'), pkg('b')];
+		write('.gitignore', 'order\nlcov.info\n');
+		write('a/price.ts', branchy);
+		write('b/price.ts', branchy);
+		const order = () => fs.readFileSync(path.join(repo, 'order'), 'utf8').trim().split('\n');
+		const reports: string[] = [];
+		for (const concurrency of [undefined, 2]) {
+			fs.rmSync(path.join(repo, 'order'), { force: true });
+			write('crap.config.json', JSON.stringify({ base: 'main', concurrency, packages }));
+			commit(`concurrency ${concurrency}`);
+			expect(await run()).toBe(0);
+			reports.push(output.join('\n'));
+			expect(order()).toEqual(concurrency ? expect.arrayContaining(['start a', 'start b']) : ['start a', 'end a', 'start b', 'end b']);
+		}
+		expect(order().slice(0, 2).sort()).toEqual(['start a', 'start b']); // both had started before one ended
+		expect(reports[1]).toBe(reports[0]);
+		expect(reports[0]).toContain('| 6.0 | 6 | 100% | `b/price.ts:1` price | ✓ new |');
+	});
+
+	it('takes turns whatever the limit when two packages write into the same report folder', async () => {
+		const test = "echo start >> ../order; sleep 0.1; echo end >> ../order; printf 'SF:price.ts\\nDA:2,1\\nend_of_record\\n' > ../out/lcov.info";
+		write('crap.config.json', JSON.stringify({ base: 'main', concurrency: 2, packages: ['a', 'b'].map((root) => ({ root, coverage: '../out/lcov.info', test })) }));
+		write('a/price.ts', branchy);
+		write('b/price.ts', branchy);
+		write('out/.keep', '');
+		commit('shared report folder');
+		await run();
+		expect(fs.readFileSync(path.join(repo, 'order'), 'utf8')).toBe('start\nend\nstart\nend\n');
+	});
+
+	it('refuses a concurrency that would run nothing', async () => {
+		write('crap.config.json', JSON.stringify({ base: 'main', concurrency: 0 }));
+		expect(await run()).toBe(2);
+		expect(output.join('\n')).toContain('"concurrency" must be a whole number from 1');
+	});
+
+	it('goes on to test when testFirst writes no report, without calling the package unmeasured', async () => {
+		configure({ testFirst: 'true', test: writes(full, 'wide') });
+		write('src/price.ts', branchy);
+		commit('price');
+		expect(await run()).toBe(0);
+		expect(output.join('\n')).not.toContain('no coverage report');
+	});
+
+	describe('each file keeps the coverage of the run that decided it', () => {
+		const packages = (a: object, b: object) =>
+			write('crap.config.json', JSON.stringify({ base: 'main', packages: [{ root: 'a', coverage: 'lcov.info', ...a }, { root: 'b', coverage: 'lcov.info', ...b }] }));
+		const covers = (file: string, lines: string) => `printf 'SF:${file}\\n${lines}end_of_record\\n' > lcov.info`;
+
+		it("does not settle a file through another package's first run while its own wrote no report", async () => {
+			const otherToo = "; printf 'SF:other.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' >> lcov.info";
+			packages({ testFirst: covers('../b/price.ts', full) + otherToo }, { testFirst: 'true', test: 'true' });
+			write('a/other.ts', branchy.replace('price', 'other'));
+			write('b/price.ts', branchy);
+			commit('two packages');
+			expect(await run()).toBe(2);
+			expect(output.join('\n')).toContain('? new: not measured (no coverage report)');
+		});
+
+		it('judges a file sent on to the full run by that run alone, untested when its report lacks the file', async () => {
+			const otherToo = "; printf 'SF:other.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' >> lcov.info";
+			packages({ testFirst: covers('../b/price.ts', full) + otherToo }, { test: covers('elsewhere.ts', 'DA:1,1\\n') });
+			write('a/other.ts', branchy.replace('price', 'other'));
+			write('b/price.ts', branchy);
+			commit('two packages');
+			expect(await run()).toBe(1);
+			expect(output.join('\n')).toContain('| 42.0 | 6 | 0% | `b/price.ts:1` price | ✗ new: new function over 30 |');
+		});
+
+		it('lets a full run without a report leave only what coverage could change unmeasured', async () => {
+			const huge = `export function huge(x) {\n${Array.from({ length: 31 }, (_, i) => `\tif (x === ${i}) return ${i};`).join('\n')}\n\treturn -1;\n}\n`;
+			configure({ testFirst: writes(full, 'first'), test: 'true' });
+			write('src/price.ts', branchy + huge);
+			write('src/other.ts', branchy.replace('price', 'other'));
+			commit('settled file with a hopeless function, and a file sent on');
+			expect(await run()).toBe(1);
+			const text = output.join('\n');
+			expect(text).toContain('| 6.0 | 6 | 100% | `src/price.ts:1` price | ✓ new |');
+			expect(text).toContain('`src/price.ts:6` huge | ✗ new: new function over 30 |');
+			expect(text).toContain('| – | 6 | – | `src/other.ts:1` other | ? new: not measured (no coverage report) |');
+		});
+
+		it("shows a pass another package's tests measured, while the own package wrote no report", async () => {
+			packages({ test: covers('../b/price.ts', full) }, { test: 'true' });
+			write('a/add.ts', 'export function add(a, b) {\n\treturn a && b ? a + b : 0;\n}\n');
+			write('a/other.ts', branchy.replace('price', 'other'));
+			write('b/price.ts', branchy);
+			commit('a covers b');
+			expect(await run()).toBe(1); // a/other.ts: a's report does not cover it
+			expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `b/price.ts:1` price | ✓ new |');
+		});
+
+		it('keeps the coverage that settled a file when the full run, for another file, reports it lower', async () => {
+			const both = (a: string, b: string) => `printf 'SF:src/price.ts\\n${a}end_of_record\\nSF:src/other.ts\\n${b}end_of_record\\n' > lcov.info`;
+			configure({ testFirst: both(full, ''), test: both('DA:2,0\\nDA:3,0\\nDA:4,0\\n', full) });
+			write('src/price.ts', branchy);
+			write('src/other.ts', branchy.replace('price', 'other'));
+			commit('two files');
+			expect(await run()).toBe(0);
+			expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `src/price.ts:1` price | ✓ new |');
+			expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `src/other.ts:1` other | ✓ new |');
+		});
+	});
+
+	it('--no-run still measures every touched function from the reports on disk', async () => {
+		write('src/price.ts', branchy.replace('return 1;', 'return 10;'));
+		write('src/add.ts', 'export function add(a, b) {\n\treturn a + b + 1;\n}\n');
+		write('lcov.info', 'SF:src/add.ts\nDA:2,1\nend_of_record\n');
+		commit('price and add');
+		expect(await run('--no-run')).toBe(1);
+		expect(output.join('\n')).toContain('| 1.0 | 1 | 100% | `src/add.ts:1` add | ✓ changed |');
+		expect(output.join('\n')).not.toContain('decided by complexity alone');
+	});
+});
