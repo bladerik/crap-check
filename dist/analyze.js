@@ -8,7 +8,7 @@ import { packageFor, thresholdFor } from './config.js';
 import { functionCoverage, looksSourceMapped } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
 import { findFunctions } from './functions.js';
-import { sourceFileFilter, suggestTier } from './tiers.js';
+import { sourceFileFilter, suggestTier, unscoredComponentFilter } from './tiers.js';
 const measure = (fn, file, lines) => {
     const coverage = functionCoverage(fn, lines);
     return { ...fn, file, coverage, crap: round1(crapScore(fn.complexity, coverage)) };
@@ -116,11 +116,20 @@ export function scoredChanges(config, changes) {
     const isSource = sourceFileFilter(config);
     return changes.filter((change) => isSource(change.file) && packageFor(config, change.file));
 }
+/** Changed component files that `include` leaves out: they are only mentioned. */
+export function unscoredComponents(config, changes) {
+    const isUnscored = unscoredComponentFilter(config);
+    return changes.filter((change) => !change.deleted && isUnscored(change.file));
+}
+const hasTouchedFunction = (input, { file, addedLines }) => touchedFunctions(findFunctions(file, input.readCurrent(file) ?? ''), addedLines).length > 0;
 export function parseChange(input) {
     const views = scoredChanges(input.config, input.changes).map((change) => viewFile(input, change));
-    return { views, moves: assignMoves(views, unpairedBase(views)) };
+    const unscored = unscoredComponents(input.config, input.changes)
+        .filter((change) => hasTouchedFunction(input, change))
+        .map((change) => change.file);
+    return { views, moves: assignMoves(views, unpairedBase(views)), unscored };
 }
-export function checkChange(input, { views, moves } = parseChange(input)) {
+export function checkChange(input, { views, moves, unscored } = parseChange(input)) {
     const linesOf = (file) => input.coverage.get(path.resolve(input.repoRoot, file));
     const warnings = views
         .filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
@@ -134,6 +143,7 @@ export function checkChange(input, { views, moves } = parseChange(input)) {
     return {
         verdicts,
         warnings,
+        unscored,
         changedFiles,
         tier: suggestTier(changedFiles, input.config.reviewTiers),
         failed: verdicts.some((verdict) => verdict.status === 'fail'),

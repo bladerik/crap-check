@@ -39,6 +39,11 @@ function row(verdict: Verdict): string {
 	return `| ${crap} | ${verdict.complexity} | ${measured ? percent(verdict.coverage) : '–'} | ${where} | ${resultCell(verdict)} |`;
 }
 
+const listed = (files: string[]) => files.slice(0, 5).map((file) => `\`${file}\``).join(', ') + (files.length > 5 ? ', …' : '');
+
+const unscoredLine = (files: string[]) =>
+	`Not scored: changed functions in ${files.length} component file(s) (${listed(files)}). Name their extension in "include" to score them.`;
+
 function tierLine(result: CheckResult): string {
 	if (!result.tier) return 'Suggested review: none (no configured area touched)';
 	const effort = result.tier.effort ? `, ${result.tier.effort}` : '';
@@ -69,6 +74,7 @@ export function markdownReport(result: CheckResult, minutes?: number): string {
 		if (unmeasured) lines.push('', 'Not measured: fix the test setup (see the warning below) and run again; the check exits 2 until then.');
 		lines.push(...letThroughLines(result.verdicts));
 	}
+	if (result.unscored.length) lines.push('', unscoredLine(result.unscored));
 	lines.push('', tierLine(result));
 	for (const warning of result.warnings) lines.push('', `Warning: ${warning}`);
 	if (minutes !== undefined) lines.push('', `Same code checked ${ago(minutes)}: this is that result, no tests ran now (--no-cache runs them again).`);

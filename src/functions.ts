@@ -1,9 +1,10 @@
 /**
- * Finds the functions in a JavaScript or TypeScript file with their line ranges, cyclomatic
+ * Finds the functions in a JavaScript, TypeScript or component file with their line ranges, cyclomatic
  * complexity and a hash of their body (to recognise a function that only moved).
  */
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
+import { componentCode, isComponent, usesJsx } from './components.js';
 
 export type FunctionInfo = {
 	/** Qualified name: `outer/inner`, `Class.method`, `object.property`, `call(<callback>)`. */
@@ -186,9 +187,15 @@ export function scriptKindFor(fileName: string): ts.ScriptKind {
 	return ts.ScriptKind.TS;
 }
 
-/** Every function with a body in `text`, outer before inner. */
+function parse(fileName: string, text: string): ts.SourceFile {
+	const component = isComponent(fileName);
+	const kind = component && usesJsx(text) ? ts.ScriptKind.TSX : scriptKindFor(fileName);
+	return ts.createSourceFile(fileName, component ? componentCode(fileName, text) : text, ts.ScriptTarget.Latest, true, kind);
+}
+
+/** Every function with a body in `text` (of a component: in its scripts), outer before inner. */
 export function findFunctions(fileName: string, text: string): FunctionInfo[] {
-	const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, scriptKindFor(fileName));
+	const source = parse(fileName, text);
 	const found: Array<FunctionInfo & { node: ts.Node }> = [];
 	const visit = (node: ts.Node) => {
 		if (isFunction(node)) {

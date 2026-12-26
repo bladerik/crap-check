@@ -126,13 +126,32 @@ Give each runner its own package entry; a file belongs to the entry with the lon
 
 (`node --test` needs the folder of its report to exist, hence `mkdir -p`.)
 
+### Svelte, Vue and Astro
+
+Component files are scored when `include` names them. `include` replaces the default, so keep the
+other extensions:
+
+```json
+"include": ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "**/*.svelte"]
+```
+
+The functions in the `<script>` blocks of `.svelte`, `.vue` and `.astro` files, and in the Astro
+frontmatter, are then scored as TypeScript, on their original lines. The tests must import the
+components, and the coverage report must contain them, with the lines of the component file: vitest
+does both through the framework's plugin.
+
+Not scored: expressions, event handlers and snippets in the template, and statements outside a
+function (most frontmatter). Move such logic into a function.
+
+Without it in `include`, the report says in one line in how many component files the change touched
+functions that are not scored.
+
 ### What it cannot see
 
 - **Code tested only in a browser.** Coverage comes from the test process. Code that runs inside a
   headless browser (rendering through Playwright or Puppeteer) counts as untested even when a test
   exercises it. Test the logic directly, or collect the browser's coverage into the report.
-- **Svelte, Vue and other component files.** Only `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`,
-  `.mjs` and `.cjs` are scored; the logic in a component's `<script>` is not.
+- **Templates of component files.** See "Svelte, Vue and Astro" for what is scored.
 - **Functions above the threshold in complexity.** With full coverage CRAP equals complexity, so a
   new function with complexity over 30 cannot pass, and a changed one fails when it gets more
   complex. Split it.
@@ -298,7 +317,8 @@ chmod +x .githooks/pre-push && git config core.hooksPath .githooks
 ## How it measures
 
 - **Functions:** declarations, expressions, arrows, methods, accessors and constructors, read with
-  the TypeScript compiler from `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`. Names are qualified:
+  the TypeScript compiler from `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, and from the
+  scripts of `.svelte`, `.vue` and `.astro` files. Names are qualified:
   `outer/inner`, `Class.method`, `object.property`, `mutation.handler`; a function passed to a call
   is named after the call and its other arguments (`app.get('/orders', <callback>)`,
   `useEffect(<callback>, [id])`), a function assigned to something after it (`script.onerror`), and

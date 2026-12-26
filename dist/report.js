@@ -31,6 +31,8 @@ function row(verdict) {
     const crap = measured ? crapCell(verdict) : '–';
     return `| ${crap} | ${verdict.complexity} | ${measured ? percent(verdict.coverage) : '–'} | ${where} | ${resultCell(verdict)} |`;
 }
+const listed = (files) => files.slice(0, 5).map((file) => `\`${file}\``).join(', ') + (files.length > 5 ? ', …' : '');
+const unscoredLine = (files) => `Not scored: changed functions in ${files.length} component file(s) (${listed(files)}). Name their extension in "include" to score them.`;
 function tierLine(result) {
     if (!result.tier)
         return 'Suggested review: none (no configured area touched)';
@@ -59,6 +61,8 @@ export function markdownReport(result, minutes) {
             lines.push('', 'Not measured: fix the test setup (see the warning below) and run again; the check exits 2 until then.');
         lines.push(...letThroughLines(result.verdicts));
     }
+    if (result.unscored.length)
+        lines.push('', unscoredLine(result.unscored));
     lines.push('', tierLine(result));
     for (const warning of result.warnings)
         lines.push('', `Warning: ${warning}`);

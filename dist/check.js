@@ -1,7 +1,7 @@
 /** The check itself: which functions the change touches, which tests to run for them, the verdict. */
 import path from 'node:path';
 import picomatch from 'picomatch';
-import { checkChange, parseChange, scoredChanges } from './analyze.js';
+import { checkChange, parseChange, scoredChanges, unscoredComponents } from './analyze.js';
 import { baselinePath, readBaseline } from './baseline.js';
 import { cacheKey, readVerdict, writeVerdict } from './cache.js';
 import { collectCoverage } from './collect.js';
@@ -96,7 +96,7 @@ export async function runCheck(root, config, options) {
         config,
         changes,
         baseline: readBaseline(options.baselineFile ?? baselinePath(gitCommonDir(root), baseSha)),
-        ...readersFor(root, baseSha, options.ref, scoredChanges(config, changes), tree)
+        ...readersFor(root, baseSha, options.ref, [...scoredChanges(config, changes), ...unscoredComponents(config, changes)], tree)
     };
     const parsed = parseChange(input);
     const judge = (measured) => checkChange({ ...input, ...measured }, parsed);

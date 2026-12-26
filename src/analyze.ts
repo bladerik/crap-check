@@ -10,7 +10,7 @@ import { functionCoverage, looksSourceMapped, type LineCoverage } from './covera
 import { crapScore, round1 } from './crap.js';
 import { findFunctions, type FunctionInfo } from './functions.js';
 import type { FileChange } from './git.js';
-import { sourceFileFilter, suggestTier } from './tiers.js';
+import { sourceFileFilter, suggestTier, unscoredComponentFilter } from './tiers.js';
 
 export type CheckInput = {
 	repoRoot: string;
@@ -39,6 +39,8 @@ type ParseInput = Omit<CheckInput, 'repoRoot' | 'coverage' | 'unmeasured' | 'cov
 export type CheckResult = {
 	verdicts: Verdict[];
 	warnings: string[];
+	/** Changed component files with a touched function that `include` leaves out. */
+	unscored: string[];
 	changedFiles: string[];
 	tier?: ReviewTier;
 	failed: boolean;
@@ -163,15 +165,27 @@ export function scoredChanges(config: Config, changes: FileChange[]): FileChange
 	return changes.filter((change) => isSource(change.file) && packageFor(config, change.file));
 }
 
+/** Changed component files that `include` leaves out: they are only mentioned. */
+export function unscoredComponents(config: Config, changes: FileChange[]): FileChange[] {
+	const isUnscored = unscoredComponentFilter(config);
+	return changes.filter((change) => !change.deleted && isUnscored(change.file));
+}
+
+const hasTouchedFunction = (input: ParseInput, { file, addedLines }: FileChange) =>
+	touchedFunctions(findFunctions(file, input.readCurrent(file) ?? ''), addedLines).length > 0;
+
 /** The functions of a change and their base versions: what coverage cannot alter, so it is read once. */
-export type ParsedChange = { views: FileView[]; moves: Moves };
+export type ParsedChange = { views: FileView[]; moves: Moves; unscored: string[] };
 
 export function parseChange(input: ParseInput): ParsedChange {
 	const views = scoredChanges(input.config, input.changes).map((change) => viewFile(input, change));
-	return { views, moves: assignMoves(views, unpairedBase(views)) };
+	const unscored = unscoredComponents(input.config, input.changes)
+		.filter((change) => hasTouchedFunction(input, change))
+		.map((change) => change.file);
+	return { views, moves: assignMoves(views, unpairedBase(views)), unscored };
 }
 
-export function checkChange(input: CheckInput, { views, moves }: ParsedChange = parseChange(input)): CheckResult {
+export function checkChange(input: CheckInput, { views, moves, unscored }: ParsedChange = parseChange(input)): CheckResult {
 	const linesOf = (file: string) => input.coverage.get(path.resolve(input.repoRoot, file));
 	const warnings = views
 		.filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
@@ -189,6 +203,7 @@ export function checkChange(input: CheckInput, { views, moves }: ParsedChange = 
 	return {
 		verdicts,
 		warnings,
+		unscored,
 		changedFiles,
 		tier: suggestTier(changedFiles, input.config.reviewTiers),
 		failed: verdicts.some((verdict) => verdict.status === 'fail'),
