@@ -13,7 +13,7 @@ import { runCheck } from './check.js';
 import { collectCoverage } from './collect.js';
 import { loadConfig, packageFor, type Config } from './config.js';
 import { fileAt, gitCommonDir, headSha, repoRoot } from './git.js';
-import { topReport } from './report.js';
+import { sweepReport, topReport } from './report.js';
 import { sourceFileFilter } from './tiers.js';
 import { version } from './version.js';
 import { workingTree } from './workingTree.js';
@@ -49,9 +49,12 @@ async function runBaseline(root: string, config: Config, options: Options): Prom
 
 async function runAll(root: string, config: Config, options: Options): Promise<number> {
 	const { functions, warnings, unmeasured } = await measureAll(root, config, options.run);
-	console.log(topReport(functions, options.limit));
+	const { failOver } = options;
+	console.log(failOver === undefined ? topReport(functions, options.limit) : sweepReport(functions, failOver));
 	if (unmeasured.length) console.log(`\nNot measured (no coverage report, left out): ${unmeasured.join(', ')}`);
 	for (const warning of warnings) console.error(`Warning: ${warning}`);
+	if (failOver !== undefined && functions.some((fn) => fn.crap > failOver)) return 1;
+	if (failOver !== undefined && functions.length + unmeasured.length === 0) throw new Error('--fail-over found no function to judge: check "include", "exclude" and "packages"');
 	return unmeasured.length ? 2 : 0;
 }
 

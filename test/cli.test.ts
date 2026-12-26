@@ -58,6 +58,47 @@ describe('crap-check', () => {
 		expect(output[0].split('\n')[2]).toContain('price');
 	});
 
+	describe('--all --fail-over', () => {
+		it('lists every function over the number, whatever the row limit, and exits 1', async () => {
+			for (const name of ['one', 'two', 'three']) write(`src/${name}.ts`, branchy.replace('price', name));
+			commit('three untested functions');
+			expect(await run('--all', '--no-run', '--fail-over', '30', '--limit', '1')).toBe(1);
+			expect(output[0].split('\n')).toHaveLength(2 + 3 + 2);
+			expect(output[0]).toContain('| 42.0 | 6 | 0% | `src/three.ts:1` three |');
+			expect(output[0]).toContain('3 of 4 functions are over CRAP 30.');
+			expect(output[0]).not.toContain('src/add.ts');
+		});
+
+		it('passes when none is over: a function at the number is not', async () => {
+			write('src/price.ts', branchy);
+			commit('price');
+			expect(await run('--all', '--no-run', '--fail-over', '42')).toBe(0);
+			expect(output).toEqual(['0 of 2 functions are over CRAP 42.']);
+		});
+
+		it('is no verdict when there is nothing to look at, or a package was not measured', async () => {
+			expect(await run('--all', '--no-run', '--fail-over', '30')).toBe(0);
+			write('crap.config.json', JSON.stringify({ include: ['lib/**'], packages: [{ root: '.', coverage: 'lcov.info' }] }));
+			expect(await run('--all', '--no-run', '--fail-over', '30')).toBe(2);
+			expect(output.join('\n')).toContain('--fail-over found no function to judge');
+			write('crap.config.json', JSON.stringify({ packages: [{ root: '.', coverage: 'lcov.info' }, { root: 'src', coverage: 'lcov.info' }] }));
+			write('tool.js', branchy);
+			git('add', '-A');
+			expect(await run('--all', '--no-run', '--fail-over', '50')).toBe(2);
+			expect(await run('--all', '--no-run', '--fail-over', '30')).toBe(1);
+		});
+
+		it.each([
+			[['--fail-over', '30'], '--fail-over works with --all only'],
+			[['--all', '--fail-over', 'x'], '--fail-over needs a number, not "x"'],
+			[['--all', '--fail-over', '--no-run'], '--fail-over needs a number, not "--no-run"'],
+			[['--all', '--limit', 'ten'], '--limit needs a number, not "ten"']
+		])('refuses %j', async (args, message) => {
+			expect(await run(...args)).toBe(2);
+			expect(output.join('\n')).toContain(message);
+		});
+	});
+
 	it('runs the test command, warns about failing tests and still reads the fresh coverage', async () => {
 		const writeCoverage = "printf 'SF:src/price.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' > lcov.info";
 		write(

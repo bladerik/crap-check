@@ -13,13 +13,17 @@ export type Options = {
 	baselineFile?: string;
 	output?: string;
 	ref?: string;
+	/** Rows of `--all`. */
 	limit: number;
+	/** With `--all`: list every function over this CRAP and fail when there is one. */
+	failOver?: number;
 };
 
 class UsageError extends Error {}
 
 export const USAGE = `Usage: crap-check [check] [options]   judge the functions the change touches (exit 0 ok, 1 failed, 2 no verdict)
        crap-check --all [--limit n]      the worst functions of the whole project
+       crap-check --all --fail-over <n>  every function over CRAP n; exit 1 when there is one
        crap-check baseline [--output f]  store the CRAP of every function at HEAD
 
 Options:
@@ -42,6 +46,11 @@ export function parseArgs(argv: string[]): Options {
 		if (value === undefined) throw new UsageError(`${argv[index]} needs a value`);
 		return value;
 	};
+	const numberOf = (index: number) => {
+		const value = valueOf(index);
+		if (!/^\d+(\.\d+)?$/.test(value)) throw new UsageError(`${argv[index]} needs a number, not "${value}"`);
+		return Number(value);
+	};
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		if (arg === 'check' || arg === 'baseline') options.command = arg;
@@ -57,8 +66,10 @@ export function parseArgs(argv: string[]): Options {
 		else if (arg === '--baseline') options.baselineFile = valueOf(i++);
 		else if (arg === '--ref') options.ref = valueOf(i++);
 		else if (arg === '--output') options.output = valueOf(i++);
-		else if (arg === '--limit') options.limit = Number(valueOf(i++));
+		else if (arg === '--limit') options.limit = numberOf(i++);
+		else if (arg === '--fail-over') options.failOver = numberOf(i++);
 		else throw new UsageError(`Unknown argument: ${arg}`);
 	}
+	if (options.failOver !== undefined && !options.all) throw new UsageError('--fail-over works with --all only; a change is judged by the threshold of the config');
 	return options;
 }

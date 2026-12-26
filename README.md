@@ -142,6 +142,7 @@ Give each runner its own package entry; a file belongs to the entry with the lon
 ```sh
 npx crap-check            # check the change against the base branch; exit 1 on a failure
 npx crap-check --all      # the worst functions of the whole project, like a classic CRAP report
+npx crap-check --all --fail-over 30   # every function over 30; exit 1 when there is one
 npx crap-check baseline   # store the CRAP of every function at HEAD (run on the base branch)
 ```
 
@@ -156,6 +157,7 @@ npx crap-check baseline   # store the CRAP of every function at HEAD (run on the
 | `--baseline <file>` | Use this baseline file instead of the cached one. |
 | `--output <file>` | Where `baseline` writes (default: the cache). |
 | `--limit <n>` | Rows for `--all` (default 20). |
+| `--fail-over <n>` | With `--all`: list every function over CRAP n, without a row limit, and exit 1 when there is one. |
 | `--config <file>` | Another config file. |
 
 Exit codes: `0` passed, `1` a function failed, `2` no verdict: crap-check could not run, or a
@@ -167,7 +169,7 @@ Failing tests do not stop the check: it gates CRAP, not tests. They show up as a
 partial coverage counts. Tests that do not start at all (missing dependencies or coverage provider)
 write no report: those functions show `? not measured` instead of a guessed 0%, and the check exits
 2 (or 1 when another function failed) until the setup is fixed. `--all` leaves such packages out and
-`baseline` writes nothing; both exit 2.
+`baseline` writes nothing; both exit 2 (`--all --fail-over` exits 1 when a measured function is over).
 
 To judge an older commit with a config it does not have yet, check the commit out, put the config
 in the working tree and run `crap-check --base <its parent>` (without `--ref`).

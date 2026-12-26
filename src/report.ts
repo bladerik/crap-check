@@ -79,13 +79,25 @@ export function jsonReport(result: CheckResult, minutes?: number): string {
 	return JSON.stringify({ ...result, checkedMinutesAgo: minutes }, null, 2);
 }
 
-/** `--all`: the worst functions of the project, like a classic CRAP report. */
-export function topReport(functions: Measured[], limit: number): string {
-	const worst = [...functions].sort((a, b) => b.crap - a.crap).slice(0, limit);
+const worstFirst = (functions: Measured[]) => [...functions].sort((a, b) => b.crap - a.crap);
+
+function measuredTable(functions: Measured[]): string[] {
 	const lines = ['| CRAP | CC | Cov | Function |', '| ---: | ---: | ---: | --- |'];
-	for (const fn of worst) {
+	for (const fn of functions) {
 		lines.push(`| ${fn.crap.toFixed(1)} | ${fn.complexity} | ${percent(fn.coverage)} | \`${escapeCell(`${fn.file}:${fn.startLine}`)}\` ${escapeCell(fn.name)} |`);
 	}
-	lines.push('', `${worst.length} of ${functions.length} functions, worst first.`);
-	return lines.join('\n');
+	return lines;
+}
+
+/** `--all`: the worst functions of the project, like a classic CRAP report. */
+export function topReport(functions: Measured[], limit: number): string {
+	const worst = worstFirst(functions).slice(0, limit);
+	return [...measuredTable(worst), '', `${worst.length} of ${functions.length} functions, worst first.`].join('\n');
+}
+
+/** `--all --fail-over`: every function over the limit, however many. */
+export function sweepReport(functions: Measured[], failOver: number): string {
+	const over = worstFirst(functions.filter((fn) => fn.crap > failOver));
+	const summary = `${over.length} of ${functions.length} functions are over CRAP ${failOver}.`;
+	return over.length ? [...measuredTable(over), '', summary].join('\n') : summary;
 }
