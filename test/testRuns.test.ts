@@ -1,7 +1,7 @@
 /** Which tests a check runs: none where coverage cannot matter, `testFirst`, then `test`, per package. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { branchy, commit, configure, full, git, output, repo, run, write } from './repo.js';
 
 describe('running tests only where coverage could change a verdict', () => {
@@ -80,6 +80,47 @@ describe('running tests only where coverage could change a verdict', () => {
 		const tests = (marker: string) => fs.readFileSync(path.join(repo, marker), 'utf8').trim();
 		expect(tests('first')).toBe('src/price.test.ts');
 		expect(tests('wide')).toBe('src/cart.test.ts src/price.test.ts');
+	});
+
+	describe('"tests" globs outside the package', () => {
+		const runner = `echo {tests} > ran; printf 'SF:price.ts\\n${full}end_of_record\\n' > lcov.info`;
+		const chosen = (root: string) => fs.readFileSync(path.join(repo, root, 'ran'), 'utf8').trim();
+		beforeEach(() => {
+			write('.gitignore', 'ran\nlcov.info\n');
+			write('scripts/price.ts', branchy);
+			for (const file of ['test/price.test.ts', 'cli/test/price.test.ts', 'cli/test/other.test.ts', 'cli/src/price.test.ts']) {
+				write(file, file.includes('other') ? '' : "import '../../scripts/price';\n");
+			}
+		});
+
+		it("find another package's tests in the folder they name, and tests no package owns", async () => {
+			const cli = { root: 'cli', coverage: 'lcov.info' };
+			configure([{ root: 'scripts', coverage: 'lcov.info', test: runner, tests: ['../cli/test/**/*.test.ts', '../test/*.test.ts'] }, cli]);
+			commit('scripts, tested elsewhere');
+			expect(await run()).toBe(0);
+			expect(chosen('scripts')).toBe('../cli/test/price.test.ts ../test/price.test.ts');
+			write('cli/test/price.test.ts', 'not committed');
+			expect(await run('--ref', 'HEAD')).toBe(2);
+			expect(output.join('\n')).toContain('cli/test/price.test.ts');
+		});
+
+		it("do not collect every package's tests through ** or the default", async () => {
+			for (const tests of [['**/*.test.ts'], undefined, ['cli/test/**', '**/*.test.ts']]) {
+				configure([{ root: '.', coverage: 'lcov.info', test: runner.replace('price.ts', 'scripts/price.ts'), tests }, { root: 'cli', coverage: 'lcov.info' }]);
+				commit(`tests ${tests}`);
+				expect(await run()).toBe(0);
+				expect(chosen('.')).toBe(tests?.length === 2 ? 'cli/test/price.test.ts test/price.test.ts' : 'test/price.test.ts');
+			}
+		});
+
+		it('leave the function untested when no test reaches it, with the same verdict from --no-run', async () => {
+			configure([{ root: 'scripts', coverage: 'lcov.info', test: runner }]);
+			commit('no test in the package');
+			for (const args of [[], ['--no-run']]) {
+				expect(await run(...args)).toBe(1);
+				expect(output.join('\n')).toContain('| 42.0 | 6 | 0% | `scripts/price.ts:1` price | ✗ new: new function over 30 |');
+			}
+		});
 	});
 
 	it('runs test for what testFirst could not pass, and judges by its coverage', async () => {
@@ -166,24 +207,46 @@ describe('running tests only where coverage could change a verdict', () => {
 			write('crap.config.json', JSON.stringify({ base: 'main', packages: [{ root: 'a', coverage: 'lcov.info', ...a }, { root: 'b', coverage: 'lcov.info', ...b }] }));
 		const covers = (file: string, lines: string) => `printf 'SF:${file}\\n${lines}end_of_record\\n' > lcov.info`;
 
-		it("does not settle a file through another package's first run while its own wrote no report", async () => {
-			const otherToo = "; printf 'SF:other.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' >> lcov.info";
-			packages({ testFirst: covers('../b/price.ts', full) + otherToo }, { testFirst: 'true', test: 'true' });
+		const table = () => output.join('\n').split('\n').filter((line) => line.startsWith('| '));
+		/** The table of a run, which `--no-run` must repeat from the reports that run left. */
+		const sameWithoutRun = async (status: number) => {
+			expect(await run()).toBe(status);
+			const live = table();
+			expect(await run('--no-run')).toBe(status);
+			expect(table()).toEqual(live);
+			return live.join('\n');
+		};
+		const coversOtherToo = "; printf 'SF:other.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' >> lcov.info";
+		const twoPackages = () => {
 			write('a/other.ts', branchy.replace('price', 'other'));
 			write('b/price.ts', branchy);
 			commit('two packages');
-			expect(await run()).toBe(2);
-			expect(output.join('\n')).toContain('? new: not measured (no coverage report)');
+		};
+
+		it("counts what another package's first run measured, with a warning when the own package wrote no report", async () => {
+			packages({ testFirst: covers('../b/price.ts', full) + coversOtherToo }, { testFirst: 'true', test: 'true' });
+			twoPackages();
+			expect(await sameWithoutRun(0)).toContain('| 6.0 | 6 | 100% | `b/price.ts:1` price | ✓ new |');
+			expect(output.join('\n')).toContain('no coverage report at b/lcov.info');
+			expect(await run()).toBe(0);
+			expect(output.join('\n')).toContain('no coverage report at b/lcov.info');
 		});
 
-		it('judges a file sent on to the full run by that run alone, untested when its report lacks the file', async () => {
-			const otherToo = "; printf 'SF:other.ts\\nDA:2,1\\nDA:3,1\\nDA:4,1\\nend_of_record\\n' >> lcov.info";
-			packages({ testFirst: covers('../b/price.ts', full) + otherToo }, { test: covers('elsewhere.ts', 'DA:1,1\\n') });
-			write('a/other.ts', branchy.replace('price', 'other'));
-			write('b/price.ts', branchy);
-			commit('two packages');
-			expect(await run()).toBe(1);
-			expect(output.join('\n')).toContain('| 42.0 | 6 | 0% | `b/price.ts:1` price | ✗ new: new function over 30 |');
+		it("adds another package's first run to a file its own tests do not reach, or reach without covering it", async () => {
+			for (const test of ['touch ran {tests}', covers('elsewhere.ts', 'DA:1,1\\n')]) {
+				packages({ testFirst: covers('../b/price.ts', full) + coversOtherToo }, { test });
+				twoPackages();
+				expect(await sameWithoutRun(0)).toContain('| 6.0 | 6 | 100% | `b/price.ts:1` price | ✓ new |');
+				expect(output.join('\n')).not.toContain('Warning');
+			}
+			expect(ran('b/ran')).toBe(false);
+		});
+
+		it('judges a file sent on to the full run without the first run of the same package', async () => {
+			packages({ testFirst: covers('price.ts', `${full}DA:7,0\\n`), test: covers('elsewhere.ts', 'DA:1,1\\n') }, {});
+			write('a/price.ts', branchy + branchy.replace('price', 'other'));
+			commit('one package');
+			expect(await sameWithoutRun(1)).toContain('| 42.0 | 6 | 0% | `a/price.ts:1` price | ✗ new: new function over 30 |');
 		});
 
 		it('lets a full run without a report leave only what coverage could change unmeasured', async () => {

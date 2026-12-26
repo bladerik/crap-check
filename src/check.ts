@@ -5,12 +5,13 @@ import { checkChange, parseChange, scoredChanges, type CheckInput, type CheckRes
 import type { Options } from './args.js';
 import { baselinePath, readBaseline } from './baseline.js';
 import { cacheKey, readVerdict, writeVerdict } from './cache.js';
-import { collectCoverage } from './collect.js';
+import { collectCoverage, type Collected } from './collect.js';
 import { needsCoverage, type Verdict } from './compare.js';
 import { CONFIG_FILE, coverageOutput, packageFor, type Config } from './config.js';
-import type { LineCoverage } from './coverage.js';
+import { mergeCoverage, type LineCoverage } from './coverage.js';
 import { changedFiles, filesAt, gitCommonDir, mergeBase, uncommittedFiles, type FileChange } from './git.js';
 import { jsonReport, markdownReport } from './report.js';
+import { testFolders } from './testFiles.js';
 import { workingTree, type WorkingTree } from './workingTree.js';
 
 /**
@@ -21,7 +22,8 @@ import { workingTree, type WorkingTree } from './workingTree.js';
 function assertCommitted(root: string, config: Config, options: Options, sources: string[]): void {
 	const ref = options.ref;
 	if (!ref) return;
-	const roots = [...new Set(sources.flatMap((file) => packageFor(config, file)?.root ?? []))];
+	const packages = new Set(sources.flatMap((file) => packageFor(config, file) ?? []));
+	const roots = [...new Set([...packages].flatMap((pkg) => [pkg.root, ...testFolders(pkg)]))];
 	// Sources, tests and fixtures all shape coverage; notes, docs and the config (read from the ref) cannot.
 	const isDoc = picomatch(['**/*.{md,mdx,txt}'], { dot: true });
 	const configFile = path.relative(root, path.resolve(root, options.config ?? CONFIG_FILE));
@@ -42,41 +44,40 @@ const filesOf = (verdicts: Verdict[]) => [...new Set(verdicts.map((verdict) => v
 /** Files with a verdict that coverage could still change. */
 const pendingFiles = (result: CheckResult) => filesOf(result.verdicts.filter(needsCoverage));
 
-/** The coverage of these repo-relative files only, as one run measured them; absent files stay absent. */
-function coverageOfFiles(root: string, from: LineCoverage, files: Iterable<string>, into: LineCoverage): void {
-	for (const file of files) {
-		const lines = from.get(path.resolve(root, file));
-		if (lines) into.set(path.resolve(root, file), lines);
-	}
-}
+/** The coverage of these repo-relative files only. */
+const onlyFiles = (root: string, coverage: LineCoverage, files: string[]): LineCoverage =>
+	new Map(files.map((file) => path.resolve(root, file)).flatMap((file) => (coverage.has(file) ? [[file, coverage.get(file)!]] : [])));
+
+const NOTHING: Collected = { coverage: new Map(), reports: new Map(), warnings: [], unmeasured: [] };
 
 /**
  * Runs tests only where coverage could change a verdict: first the package's `testFirst` (a narrow,
- * quick run) where it has one, then `test` for the files where something still fails. Each file is
- * judged by the coverage of the run that decided it: a file the first run settled keeps that run's
- * coverage, and only when its own package wrote a report (another package's tests reaching it do
- * not settle it); a file sent on gets the full run's coverage or, missing from it, none.
+ * quick run) where it has one, then `test` for the files where something still fails or whose own
+ * package wrote no report. The last report of every package counts for every file, as with
+ * `--no-run` afterwards; a file the first run settled also keeps the coverage that settled it.
  */
 async function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverage'>, judge: Judge, pending: string[]): Promise<Measurement> {
 	const { repoRoot: root, config } = input;
-	const full = new Set<string>();
-	const partial = new Set<string>();
-	const coverageOf = (file: string) => (full.has(file) ? 'full' : partial.has(file) ? 'partial' : 'none');
-	const collect = (files: string[], mode: 'test' | 'testFirst') =>
-		collectCoverage({ root, config, files, mode, run: true, tree });
+	const collect = async (files: string[], mode: 'test' | 'testFirst') =>
+		files.length ? await collectCoverage({ root, config, files, mode, run: true, tree }) : NOTHING;
+	const rootOf = (file: string) => packageFor(config, file)!.root;
+
 	const first = pending.filter((file) => packageFor(config, file)?.testFirst);
-	const narrow = first.length ? await collect(first, 'testFirst') : { coverage: new Map() as LineCoverage, warnings: [] as string[], reported: [] as string[] };
+	const narrow = await collect(first, 'testFirst');
 	const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage })));
-	const reported = new Set(narrow.reported);
-	for (const file of first) if (!failing.has(file) && reported.has(packageFor(config, file)!.root)) partial.add(file);
-	const coverage: LineCoverage = new Map();
-	coverageOfFiles(root, narrow.coverage, partial, coverage);
-	const rest = pending.filter((file) => !partial.has(file));
-	if (rest.length === 0) return { coverage, warnings: narrow.warnings, coverageOf };
+	const settled = first.filter((file) => !failing.has(file) && narrow.reports.has(rootOf(file)));
+	const rest = pending.filter((file) => !settled.includes(file));
 	const wide = await collect(rest, 'test');
-	for (const file of rest) full.add(file);
-	coverageOfFiles(root, wide.coverage, rest, coverage);
-	return { coverage, warnings: [...narrow.warnings, ...wide.warnings], unmeasured: wide.unmeasured, coverageOf };
+
+	const ranAgain = new Set(rest.map(rootOf));
+	const last = [...[...narrow.reports].filter(([pkg]) => !ranAgain.has(pkg)).map(([, report]) => report), ...wide.reports.values()];
+	const coverage = onlyFiles(root, last.reduce(mergeCoverage, new Map()), pending);
+	return {
+		coverage: mergeCoverage(coverage, onlyFiles(root, narrow.coverage, settled)),
+		warnings: [...narrow.warnings, ...wide.warnings],
+		unmeasured: wide.unmeasured,
+		coverageOf: (file) => (rest.includes(file) ? 'full' : settled.includes(file) ? 'partial' : 'none')
+	};
 }
 
 /** Reads the changed files on both sides: base from git, head from the judged commit or the working tree. */

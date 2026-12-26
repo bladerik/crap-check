@@ -17,7 +17,10 @@ export type PackageConfig = {
 	 * `test` runs only for files where something still fails.
 	 */
 	testFirst?: string;
-	/** Globs of test files, relative to `root`, searched for `{tests}`. */
+	/**
+	 * Globs of test files, relative to `root`, searched for `{tests}`. One that names a folder of
+	 * another package (`../lib/test/**`) finds the tests there too.
+	 */
 	tests?: string[];
 	/** `{tests}` in `test`: 1 = tests that mention the changed module, 2 (default) = also through one module between. */
 	testsDepth?: number;

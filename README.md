@@ -84,7 +84,7 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | `packages[].root` | Package directory. Monorepos list one entry per package. |
 | `packages[].test` | Runs the tests for the change, with coverage. `{files}` becomes the changed files, `{tests}` the test files that mention them, both relative to `root`. |
 | `packages[].testFirst` | Optional quicker first run, usually `vitest run … {tests}`. What passes with its coverage passes; `test` runs only for files where something still fails. See "Which tests run". |
-| `packages[].tests` | Globs of test files for `{tests}`. Default `**/*.{test,spec}.*`. |
+| `packages[].tests` | Globs of test files for `{tests}`, relative to `root`. Default `**/*.{test,spec}.*`. `{tests}` sees only the package's own tests, unless a glob starts in another folder: `../cli/test/**`, or `packages/cli/test/**` for the root package. |
 | `packages[].threshold` | CRAP limit for the files of this package, instead of the global one. |
 | `packages[].testsDepth` | `{tests}`: 1 = tests that mention a changed module; 2 (default) = also tests of modules that mention it. |
 | `packages[].testAll` | Runs the whole suite with coverage, for `baseline` and `--all`. |
@@ -186,8 +186,8 @@ anything, crap-check judges the change at 0% coverage:
   is let through. (With `strict` it can, so it needs its tests like a new one.)
 
 Tests run only for files with a function in between: complexity 6 to 30, new or more complex.
-Coverage from every package's report adds up: a function another package's tests execute counts as
-tested. A package whose tests write no report leaves only those in-between functions "not measured",
+Coverage from every package's last report adds up: a function another package's tests execute counts
+as tested, in the first run too, and `--no-run` right after a check reads the same reports. A package whose tests write no report leaves only those in-between functions "not measured",
 unless another package's tests cover them enough to pass. The
 table shows `–` for functions decided without tests and says so. A changed function that did not get
 more complex is then shown as passing, "not measured (it cannot fail)", not as let through: whether it

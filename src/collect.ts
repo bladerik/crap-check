@@ -7,6 +7,7 @@ import path from 'node:path';
 import { packageFor, type Config, type PackageConfig } from './config.js';
 import { mergeCoverage, readCoverage, type LineCoverage } from './coverage.js';
 import { buildCommand, DEFAULT_TEST_GLOBS, relativeToPackage, runTests, testsImporting } from './runner.js';
+import { filesWithTests } from './testFiles.js';
 import { sourceFileFilter } from './tiers.js';
 import type { WorkingTree } from './workingTree.js';
 
@@ -22,22 +23,26 @@ export type CollectOptions = {
 };
 
 /**
- * `unmeasured`: package roots whose tests should have written a report but did not. `reported`:
- * package roots whose tests wrote one.
+ * `coverage`: all reports together. `reports`: each one, by package root. `unmeasured`: package
+ * roots whose tests should have written a report but did not.
  */
-type Collected = { coverage: LineCoverage; warnings: string[]; unmeasured: string[]; reported: string[] };
+export type Collected = { coverage: LineCoverage; reports: Map<string, LineCoverage>; warnings: string[]; unmeasured: string[] };
 
-/** ran: tests ran (or `--no-run`), a report is expected. untested: no test reaches the change. */
+/** ran: tests ran (or should have, with `--no-run`), a report is expected. untested: no test reaches the change. */
 type RunOutcome = 'ran' | 'untested' | 'no command';
 
-function testsFor(options: CollectOptions, pkg: PackageConfig, own: string[]): string[] {
-	const repoFiles = options.tree.tracked().filter((file) => packageFor(options.config, file) === pkg);
+const ownFiles = (options: CollectOptions, pkg: PackageConfig) => options.files.filter((file) => packageFor(options.config, file) === pkg);
+
+/** The files for `{tests}`; undefined when the command does not use it. */
+function testsFor(options: CollectOptions, pkg: PackageConfig): string[] | undefined {
+	if (!pkg[options.mode]?.includes('{tests}')) return undefined;
+	const repoFiles = filesWithTests(options.config, pkg, options.tree.tracked());
 	const inRepo = (file: string) => path.relative(options.root, path.resolve(options.root, pkg.root, file));
 	const isSource = sourceFileFilter(options.config);
 	return testsImporting({
 		packageFiles: relativeToPackage(options.root, pkg.root, repoFiles),
 		testGlobs: pkg.tests ?? DEFAULT_TEST_GLOBS,
-		changed: relativeToPackage(options.root, pkg.root, own),
+		changed: relativeToPackage(options.root, pkg.root, ownFiles(options, pkg)),
 		read: (file) => options.tree.read(inRepo(file)),
 		isLinkingSource: (file) => isSource(inRepo(file)),
 		// The first run is meant to be narrow: only tests that name the changed module.
@@ -50,16 +55,15 @@ type PackageResult = { pkg: PackageConfig; outcome: RunOutcome; coverage?: LineC
 /** Runs the package's tests, so that a fresh report can be read. */
 async function runPackageTests(options: CollectOptions, pkg: PackageConfig, report: string, warnings: string[]): Promise<RunOutcome> {
 	const command = pkg[options.mode];
-	if (!options.run) return 'ran';
 	if (!command) {
 		warnings.push(`${pkg.root} has no "${options.mode}" command: its functions count as untested`);
 		return 'no command';
 	}
 	fs.rmSync(report, { force: true }); // never read a report left by an earlier run
-	const own = options.files.filter((file) => packageFor(options.config, file) === pkg);
-	const tests = command.includes('{tests}') ? testsFor(options, pkg, own) : [];
-	if (command.includes('{tests}') && tests.length === 0) return 'untested'; // no test reaches the change
-	const result = await runTests(buildCommand(command, relativeToPackage(options.root, pkg.root, own), tests), path.resolve(options.root, pkg.root));
+	const tests = testsFor(options, pkg);
+	if (tests?.length === 0) return 'untested';
+	const files = relativeToPackage(options.root, pkg.root, ownFiles(options, pkg));
+	const result = await runTests(buildCommand(command, files, tests), path.resolve(options.root, pkg.root));
 	if (!result.ok) {
 		const tail = result.output.trim().split('\n').slice(-8).join('\n');
 		warnings.push(`tests failed in ${pkg.root}; coverage may be incomplete:\n${tail}`);
@@ -67,12 +71,16 @@ async function runPackageTests(options: CollectOptions, pkg: PackageConfig, repo
 	return 'ran';
 }
 
+/** `--no-run`: a missing report is no gap in the setup where a run would have found no test either. */
+const withoutRun = (options: CollectOptions, pkg: PackageConfig, report: string): RunOutcome =>
+	!fs.existsSync(report) && testsFor(options, pkg)?.length === 0 ? 'untested' : 'ran';
+
 const reportOf = (options: CollectOptions, pkg: PackageConfig) => path.resolve(options.root, pkg.root, pkg.coverage);
 
 async function measurePackage(options: CollectOptions, pkg: PackageConfig): Promise<PackageResult> {
 	const report = reportOf(options, pkg);
 	const warnings: string[] = [];
-	const outcome = await runPackageTests(options, pkg, report, warnings);
+	const outcome = options.run ? await runPackageTests(options, pkg, report, warnings) : withoutRun(options, pkg, report);
 	if (outcome !== 'ran' || !fs.existsSync(report)) return { pkg, outcome, warnings };
 	return { pkg, outcome, warnings, coverage: readCoverage(report, path.resolve(options.root, pkg.root)) };
 }
@@ -102,12 +110,12 @@ function packagesToRun({ config, files, mode }: CollectOptions): PackageConfig[]
 
 export async function collectCoverage(options: CollectOptions): Promise<Collected> {
 	const packages = packagesToRun(options);
-	const collected: Collected = { coverage: new Map(), warnings: [], unmeasured: [], reported: [] };
+	const collected: Collected = { coverage: new Map(), warnings: [], reports: new Map(), unmeasured: [] };
 	for (const { pkg, outcome, coverage, warnings } of await inParallel(packages, packagesAtOnce(options, packages), (pkg) => measurePackage(options, pkg))) {
 		collected.warnings.push(...warnings);
 		if (coverage) {
 			mergeCoverage(collected.coverage, coverage);
-			collected.reported.push(pkg.root);
+			collected.reports.set(pkg.root, coverage);
 		}
 		// A first run without a report only sends its files on to the full run.
 		else if (outcome === 'ran' && options.mode !== 'testFirst') {
