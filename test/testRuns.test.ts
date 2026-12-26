@@ -33,6 +33,23 @@ describe('running tests only where coverage could change a verdict', () => {
 		expect(output.join('\n')).not.toContain('Let through');
 	});
 
+	it.each([['--strict', {}], ['"strict" in the config', { strict: true }]])('%s fails an old function its tests leave over the threshold', async (how, rest) => {
+		git('checkout', '-q', 'main');
+		write('src/price.ts', branchy);
+		commit('price');
+		git('checkout', '-qb', 'edit');
+		configure({ test: `${writes('DA:2,0\\n', 'ran')}` }, rest);
+		write('src/price.ts', branchy.replace('return 1;', 'return 10;'));
+		commit('edit price');
+		const args = how === '--strict' ? ['--strict'] : [];
+		expect(await run(...args)).toBe(1);
+		expect(ran('ran')).toBe(true);
+		expect(output.join('\n')).toContain('| 42.0 | 6 | 0% | `src/price.ts:1` price | ✗ changed: strict: over 30 before too, not more complex |');
+		configure({ test: writes(full, 'ran') }, rest);
+		commit('with tests');
+		expect(await run(...args)).toBe(0);
+	});
+
 	it('still fails without tests what no coverage can pass', async () => {
 		configure({ test: 'touch ran; exit 1' });
 		const huge = `export function huge(x) {\n${Array.from({ length: 31 }, (_, i) => `\tif (x === ${i}) return ${i};`).join('\n')}\n\treturn -1;\n}\n`;

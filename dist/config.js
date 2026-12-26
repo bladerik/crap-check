@@ -4,6 +4,7 @@ import path from 'node:path';
 export const CONFIG_FILE = 'crap.config.json';
 export const DEFAULTS = {
     threshold: 30,
+    strict: false,
     base: 'origin/main',
     // One at a time: a test runner already uses every core, and suites may share a port or a database.
     concurrency: 1,

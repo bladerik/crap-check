@@ -2,6 +2,7 @@
  * The verdict for each function a change touches. New functions must stay at or under the
  * threshold. A changed function may sit above it as long as it did not get more complex, so a
  * one-line fix in old code does not force a rewrite; such functions are reported as "let through".
+ * With `strict` they fail too.
  * (Complexity, not CRAP, decides: the check measures coverage with the related tests only, a
  * baseline with the whole suite, so their CRAP values are not comparable.)
  */
@@ -123,9 +124,12 @@ function letThroughReason(fn: Measured, base: BaseFunction, threshold: number): 
 	return `over ${threshold} before too, not more complex`;
 }
 
-function judgeExisting(fn: Measured, base: BaseFunction, threshold: number): { status: Status; reason?: string } {
+function judgeExisting(fn: Measured, base: BaseFunction, threshold: number, strict: boolean): { status: Status; reason?: string } {
 	if (fn.crap <= threshold) return { status: 'ok' };
-	if (fn.complexity <= base.complexity) return { status: 'warn', reason: letThroughReason(fn, base, threshold) };
+	if (fn.complexity <= base.complexity) {
+		const reason = letThroughReason(fn, base, threshold);
+		return strict ? { status: 'fail', reason: `strict: ${reason}` } : { status: 'warn', reason };
+	}
 	// Full coverage leaves CRAP equal to complexity, so above the threshold no test can make it pass.
 	const why =
 		fn.complexity > threshold
@@ -134,19 +138,19 @@ function judgeExisting(fn: Measured, base: BaseFunction, threshold: number): { s
 	return { status: 'fail', reason: why };
 }
 
-export function judge(fn: Measured, match: Match, threshold: number): Verdict {
+export function judge(fn: Measured, match: Match, threshold: number, strict = false): Verdict {
 	if (match.kind === 'new' || !match.base) {
 		return fn.crap <= threshold
 			? { ...fn, kind: 'new', status: 'ok' }
 			: { ...fn, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
 	}
-	return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold) };
+	return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
 }
 
 /**
  * Whether coverage could change this verdict. Coverage only lowers CRAP, so a function that passes
  * at 0% passes at any coverage, one more complex than the threshold fails at any, and an old one that
- * did not get more complex cannot fail (coverage only decides whether it is let through).
+ * did not get more complex cannot fail unless `strict` (coverage only decides whether it is let through).
  */
 export function needsCoverage(verdict: Verdict, threshold: number): boolean {
 	return verdict.status === 'fail' && verdict.complexity <= threshold;

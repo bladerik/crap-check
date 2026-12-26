@@ -96,29 +96,31 @@ function letThroughReason(fn, base, threshold) {
     }
     return `over ${threshold} before too, not more complex`;
 }
-function judgeExisting(fn, base, threshold) {
+function judgeExisting(fn, base, threshold, strict) {
     if (fn.crap <= threshold)
         return { status: 'ok' };
-    if (fn.complexity <= base.complexity)
-        return { status: 'warn', reason: letThroughReason(fn, base, threshold) };
+    if (fn.complexity <= base.complexity) {
+        const reason = letThroughReason(fn, base, threshold);
+        return strict ? { status: 'fail', reason: `strict: ${reason}` } : { status: 'warn', reason };
+    }
     // Full coverage leaves CRAP equal to complexity, so above the threshold no test can make it pass.
     const why = fn.complexity > threshold
         ? `complexity rose from ${base.complexity}; above ${threshold} no test can pass it: split it, or keep it from growing`
         : `complexity rose from ${base.complexity} and CRAP is over ${threshold}`;
     return { status: 'fail', reason: why };
 }
-export function judge(fn, match, threshold) {
+export function judge(fn, match, threshold, strict = false) {
     if (match.kind === 'new' || !match.base) {
         return fn.crap <= threshold
             ? { ...fn, kind: 'new', status: 'ok' }
             : { ...fn, kind: 'new', status: 'fail', reason: `new function over ${threshold}` };
     }
-    return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold) };
+    return { ...fn, kind: match.kind, base: match.base, ...judgeExisting(fn, match.base, threshold, strict) };
 }
 /**
  * Whether coverage could change this verdict. Coverage only lowers CRAP, so a function that passes
  * at 0% passes at any coverage, one more complex than the threshold fails at any, and an old one that
- * did not get more complex cannot fail (coverage only decides whether it is let through).
+ * did not get more complex cannot fail unless `strict` (coverage only decides whether it is let through).
  */
 export function needsCoverage(verdict, threshold) {
     return verdict.status === 'fail' && verdict.complexity <= threshold;

@@ -179,7 +179,7 @@ export function checkChange(input: CheckInput, { views, moves }: ParsedChange = 
 	const verdicts = views
 		.flatMap((view) =>
 			touchedFunctions(view.head, view.change.addedLines).map((fn) =>
-				judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold)
+				judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold, input.config.strict)
 			)
 		)
 		.map(unmeasuredIn(input))

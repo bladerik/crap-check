@@ -67,6 +67,8 @@ export async function main(argv) {
         const root = repoRoot(process.cwd());
         const ref = options.ref;
         const config = loadConfig(root, options.config, ref ? (file) => fileAt(root, ref, file) : undefined);
+        if (options.strict)
+            config.strict = true;
         if (options.command === 'baseline')
             return await runBaseline(root, config, options);
         return options.all ? await runAll(root, config, options) : await runCheck(root, config, options);

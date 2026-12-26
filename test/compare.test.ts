@@ -121,6 +121,12 @@ describe('verdicts', () => {
 		expect(lower.reason).toMatch(/CRAP rose from 40.0/);
 	});
 
+	it('fails the same function in strict mode, for the same reason', () => {
+		const match = { kind: 'changed', base: { name: 'f', bodyHash: 'x', complexity: 8 } } as const;
+		expect(judge(fn(), match, 30, true)).toMatchObject({ status: 'fail', reason: 'strict: over 30 before too, not more complex' });
+		expect(judge(fn({ crap: 30 }), match, 30, true).status).toBe('ok');
+	});
+
 	it('fails an old function over the threshold that got more complex', () => {
 		const verdict = judge(fn({ complexity: 9, crap: 90 }), { kind: 'changed', base: { name: 'f', bodyHash: 'x', complexity: 8 } }, 30);
 		expect(verdict).toMatchObject({ status: 'fail', reason: 'complexity rose from 8 and CRAP is over 30' });

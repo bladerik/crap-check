@@ -8,6 +8,7 @@ export const USAGE = `Usage: crap-check [check] [options]   judge the functions 
 Options:
   --base <ref>       compare with this branch (default: config "base", origin/main)
   --ref <commit>     judge this commit, not the working tree (pre-push hook)
+  --strict           fail every touched function over the threshold, old ones too
   --no-run           read the coverage reports on disk instead of running tests
   --no-cache         run the tests even when the same code was checked before
   --json             JSON instead of the Markdown table
@@ -17,7 +18,7 @@ Options:
 
 Docs: https://github.com/bladerik/crap-check#readme`;
 export function parseArgs(argv) {
-    const options = { command: 'check', all: false, run: true, cache: true, format: 'markdown', limit: 20 };
+    const options = { command: 'check', all: false, run: true, strict: false, cache: true, format: 'markdown', limit: 20 };
     const valueOf = (index) => {
         const value = argv[index + 1];
         if (value === undefined)
@@ -34,6 +35,8 @@ export function parseArgs(argv) {
             options.command = 'version';
         else if (arg === '--all')
             options.all = true;
+        else if (arg === '--strict')
+            options.strict = true;
         else if (arg === '--no-run')
             options.run = false;
         else if (arg === '--no-cache')

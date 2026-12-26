@@ -126,7 +126,7 @@ export function checkChange(input, { views, moves } = parseChange(input)) {
         .filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
         .map((view) => `${view.change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
     const verdicts = views
-        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold)))
+        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold, input.config.strict)))
         .map(unmeasuredIn(input))
         .map(lazyIn(input))
         .sort((a, b) => severity[a.status] - severity[b.status] || b.crap - a.crap);

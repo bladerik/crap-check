@@ -38,6 +38,8 @@ export type ReviewTier = {
 
 export type Config = {
 	threshold: number;
+	/** Every touched function over the threshold fails, also an old one that did not get more complex. */
+	strict: boolean;
 	/** Branch the change is compared with. */
 	base: string;
 	include: string[];
@@ -55,6 +57,7 @@ export const CONFIG_FILE = 'crap.config.json';
 
 export const DEFAULTS: Omit<Config, 'packages'> = {
 	threshold: 30,
+	strict: false,
 	base: 'origin/main',
 	// One at a time: a test runner already uses every core, and suites may share a port or a database.
 	concurrency: 1,

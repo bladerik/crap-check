@@ -38,7 +38,7 @@ modifies:
 - a **new** function must score at most the threshold (30);
 - a **changed** function may stay above it only if it did not get more complex than on the base
   branch, so a one-line fix in old code does not force a rewrite. It is not blocked, but listed
-  under "Let through" with the reason, so nobody misses it;
+  under "Let through" with the reason, so nobody misses it (`strict` makes it fail too);
 - a change without functions (text, markup, images) passes at once.
 
 It also suggests how much review the change needs, from paths you configure (billing code: two
@@ -79,6 +79,7 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | Key | Meaning |
 | --- | --- |
 | `threshold` | CRAP limit for new functions. Default 30. |
+| `strict` | `true`: every touched function over the threshold fails, also an old one that did not get more complex. Default `false`. |
 | `base` | Branch the change is compared with. Default `origin/main`. |
 | `packages[].root` | Package directory. Monorepos list one entry per package. |
 | `packages[].test` | Runs the tests for the change, with coverage. `{files}` becomes the changed files, `{tests}` the test files that mention them, both relative to `root`. |
@@ -147,6 +148,7 @@ npx crap-check baseline   # store the CRAP of every function at HEAD (run on the
 | --- | --- |
 | `--base <ref>` | Compare with another branch. |
 | `--ref <commit>` | Judge this commit instead of the working tree (what a pre-push hook needs). Config comes from that commit too. Tests run on the working tree, so uncommitted files in the checked packages (untracked included; docs and the coverage report aside) stop the check with exit 2. |
+| `--strict` | Like `"strict": true` in the config. |
 | `--no-run` | Do not run tests; read the coverage reports already on disk. |
 | `--no-cache` | Run the tests even when the same code was checked before (see "Checking the same code twice"). |
 | `--json` | JSON instead of the Markdown table. |
@@ -178,7 +180,7 @@ anything, crap-check judges the change at 0% coverage:
 - A new function, or a changed one that got more complex, with complexity over the threshold fails at
   any coverage.
 - A changed function that did not get more complex cannot fail: coverage only decides whether it
-  is let through.
+  is let through. (With `strict` it can, so it needs its tests like a new one.)
 
 Tests run only for files with a function in between: complexity 6 to 30, new or more complex.
 Coverage from every package's report adds up: a function another package's tests execute counts as
