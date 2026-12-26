@@ -124,7 +124,13 @@ Give each runner its own package entry; a file belongs to the entry with the lon
 ]
 ```
 
-(`node --test` needs the folder of its report to exist, hence `mkdir -p`.)
+With `node --test`:
+
+- The folder of its report must exist, hence `mkdir -p`.
+- Code that a test runs in a child process (`spawn` or `execFile` of a CLI) is in the report too, so
+  tests of a command line count.
+- Name files or a quoted glob (`'test/*.test.mjs'`, Node 21+), not a folder: `node --test test/`
+  fails with "Cannot find module" from Node 22 on.
 
 ### Svelte, Vue and Astro
 
@@ -231,6 +237,18 @@ few test files:
 }
 ```
 
+### Making it faster
+
+Nearly all the time of a check is the test run. What helps, best first:
+
+1. `testFirst` over `{tests}`, so that most changes run a few test files.
+2. Coverage only for files the tests load. Vitest 3 otherwise transforms every source file of the
+   package for the report: with a thousand of them that can take longer than the tests. Add
+   `--coverage.all=false` to the test commands (vitest 4 works like that by default). A file missing
+   from the report counts as untested, so no verdict changes. To narrow it further set
+   `coverage.include`; its entries are globs, so escape paths with `[id]` or `(group)`.
+3. `"concurrency": 2` when changes often touch several packages with independent tests.
+
 ### Checking the same code twice
 
 A check that ran tests stores its verdict in the repository's git directory. The next check of the
@@ -271,6 +289,8 @@ The hook must judge what is pushed, not the working tree, so it passes each push
 [ "${CRAP_CHECK_SKIP:-}" = "1" ] && exit 0
 if [ -x node_modules/.bin/crap-check ]; then run="node_modules/.bin/crap-check"
 elif command -v crap-check >/dev/null 2>&1; then run="crap-check"
+elif [ "${CRAP_CHECK_REQUIRED:-}" = "1" ]; then
+	echo "crap-check is not installed: install the dependencies, then push again." >&2; exit 1
 else echo "crap-check is not installed; skipping the CRAP check." >&2; exit 0
 fi
 head=$(git rev-parse HEAD)
@@ -294,6 +314,10 @@ exit $status
 
 The repository's own `devDependency` wins over a global install, so everyone runs the pinned version.
 
+A fresh clone or worktree has no `node_modules`, so there the hook skips the check with a message. Set
+`CRAP_CHECK_REQUIRED=1` in the environment of whoever must not push unchecked (a coding agent, for
+example) and the hook refuses instead.
+
 ```sh
 chmod +x .githooks/pre-push && git config core.hooksPath .githooks
 ```
@@ -312,6 +336,28 @@ chmod +x .githooks/pre-push && git config core.hooksPath .githooks
 - name: Check the change
   shell: bash -o pipefail {0}
   run: npx crap-check --base "origin/${{ github.base_ref }}" --baseline "$RUNNER_TEMP/crap-baseline.json" | tee -a "$GITHUB_STEP_SUMMARY"
+```
+
+With pnpm, replace the install and `npx` steps (`packageManager` in `package.json` sets the pnpm
+version):
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- uses: pnpm/action-setup@v4
+- uses: actions/setup-node@v4
+  with:
+    node-version: 22
+    cache: pnpm
+- name: Baseline on the base branch
+  run: |
+    git worktree add ../base "origin/${{ github.base_ref }}"
+    cd ../base && pnpm install --frozen-lockfile && pnpm exec crap-check baseline --output "$RUNNER_TEMP/crap-baseline.json"
+- run: pnpm install --frozen-lockfile
+- name: Check the change
+  shell: bash -o pipefail {0}
+  run: pnpm exec crap-check --base "origin/${{ github.base_ref }}" --baseline "$RUNNER_TEMP/crap-baseline.json" | tee -a "$GITHUB_STEP_SUMMARY"
 ```
 
 ## How it measures
