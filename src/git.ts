@@ -1,5 +1,5 @@
 /** What a change touches, read from git: changed files, their added lines and their base version. */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 export type FileChange = {
 	/** Path in the change (repo-relative); for a deleted file, its old path. */
@@ -36,6 +36,41 @@ export function fileAt(cwd: string, ref: string, file: string): string | undefin
 	} catch {
 		return undefined;
 	}
+}
+
+/** What `git cat-file --batch` prints before the content of an object it found. */
+const OBJECT_HEADER = /^[0-9a-f]+ (\w+) (\d+)$/;
+
+/** One answer of `git cat-file --batch`: its text (undefined: no such file) and where the next one starts. */
+function readBatchEntry(output: Buffer, start: number): { text?: string; next: number } {
+	const headerEnd = output.indexOf('\n', start);
+	const header = OBJECT_HEADER.exec(output.toString('utf8', start, headerEnd));
+	if (!header) return { next: headerEnd + 1 }; // "<name> missing", without content
+	const end = headerEnd + 1 + Number(header[2]);
+	return { text: header[1] === 'blob' ? output.toString('utf8', headerEnd + 1, end) : undefined, next: end + 1 };
+}
+
+/**
+ * The text of many files at `ref`, read by one git process: a process per file costs seconds on a
+ * large change. Files that do not exist there are missing from the result.
+ */
+export function filesAt(cwd: string, ref: string, files: string[]): Map<string, string> {
+	const texts = new Map<string, string>();
+	const add = (file: string, text: string | undefined) => text !== undefined && texts.set(file, text);
+	// The batch input is one name per line, so the rare name with a line break is read on its own.
+	for (const file of files) if (file.includes('\n')) add(file, fileAt(cwd, ref, file));
+	const names = [...new Set(files)].filter((file) => !file.includes('\n'));
+	if (names.length === 0) return texts;
+	const input = names.map((file) => `${ref}:${file}\n`).join('');
+	const { status, stdout, stderr, error } = spawnSync('git', ['cat-file', '--batch'], { cwd, input, maxBuffer: 2 ** 30 });
+	if (status !== 0) throw error ?? new Error(`git cat-file failed: ${stderr}`);
+	let next = 0;
+	for (const file of names) {
+		const entry = readBatchEntry(stdout, next);
+		add(file, entry.text);
+		next = entry.next;
+	}
+	return texts;
 }
 
 /** Tracked files, NUL-separated so any file name survives. */

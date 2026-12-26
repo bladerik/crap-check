@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { main, parseArgs } from '../src/cli.js';
+import { parseArgs } from '../src/args.js';
+import { main } from '../src/cli.js';
+import { filesAt } from '../src/git.js';
 
 let repo: string;
 let cwd: string;
@@ -310,6 +312,22 @@ describe('crap-check', () => {
 		fs.rmSync(install, { recursive: true, force: true });
 		fs.rmSync(outside, { recursive: true, force: true });
 		expect(status).toBe(2); // "not a git repository", not a crash
+	});
+
+	it('reads many files at a commit in one go, telling missing files and folders from empty ones', () => {
+		write('src/empty.ts', '');
+		write('src/ünï code.ts', 'export const ü = "ž";\n');
+		write('src/line\nbreak.ts', simple);
+		commit('odd files');
+		write('src/add.ts', 'uncommitted');
+		const texts = filesAt(repo, 'HEAD', ['src', 'gone.ts', 'src/empty.ts', 'src/ünï code.ts', 'src/line\nbreak.ts', 'src/add.ts', 'src/add.ts']);
+		expect([...texts].sort()).toEqual([
+			['src/add.ts', simple],
+			['src/empty.ts', ''],
+			['src/line\nbreak.ts', simple],
+			['src/ünï code.ts', 'export const ü = "ž";\n']
+		]);
+		expect(() => filesAt(path.join(repo, 'src/add.ts'), 'HEAD', ['x'])).toThrow();
 	});
 
 	it('exits 2 with a message when something is wrong', () => {

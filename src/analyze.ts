@@ -8,7 +8,7 @@ import { judge, needsCoverage, pairFunctions, touchedFunctions, withoutCoverage,
 import { packageFor, type Config, type ReviewTier } from './config.js';
 import { functionCoverage, looksSourceMapped, type LineCoverage } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
-import { findFunctions } from './functions.js';
+import { findFunctions, type FunctionInfo } from './functions.js';
 import type { FileChange } from './git.js';
 import { reviewableFileFilter, sourceFileFilter, suggestTier } from './tiers.js';
 
@@ -33,6 +33,9 @@ export type CheckInput = {
 	coverageOf?: (file: string) => 'full' | 'partial' | 'none';
 };
 
+/** What {@link parseChange} reads; it does not depend on coverage. */
+type ParseInput = Omit<CheckInput, 'repoRoot' | 'coverage' | 'unmeasured' | 'coverageOf'>;
+
 export type CheckResult = {
 	verdicts: Verdict[];
 	warnings: string[];
@@ -43,17 +46,19 @@ export type CheckResult = {
 	incomplete: boolean;
 };
 
+const measure = (fn: FunctionInfo, file: string, lines: Map<number, number> | undefined): Measured => {
+	const coverage = functionCoverage(fn, lines);
+	return { ...fn, file, coverage, crap: round1(crapScore(fn.complexity, coverage)) };
+};
+
 /** Every function of one file with its coverage and CRAP. */
 export function measureFile(repoRoot: string, file: string, text: string, coverage: LineCoverage): Measured[] {
 	const lines = coverage.get(path.resolve(repoRoot, file));
-	return findFunctions(file, text).map((fn) => {
-		const covered = functionCoverage(fn, lines);
-		return { ...fn, file, coverage: covered, crap: round1(crapScore(fn.complexity, covered)) };
-	});
+	return findFunctions(file, text).map((fn) => measure(fn, file, lines));
 }
 
 /** Base functions of a file, parsed from the base source; the baseline adds their CRAP by name. */
-export function baseFunctionsFor(input: CheckInput, baseFile: string): BaseFunction[] {
+function baseFunctionsFor(input: ParseInput, baseFile: string): BaseFunction[] {
 	const text = input.readBase(baseFile);
 	if (text === undefined) return [];
 	const crapByName = new Map((input.baseline?.files[baseFile] ?? []).map((fn) => [fn.name, fn.crap]));
@@ -66,19 +71,15 @@ export function baseFunctionsFor(input: CheckInput, baseFile: string): BaseFunct
 	}));
 }
 
-type FileView = { change: FileChange; head: Measured[]; base: BaseFunction[]; pairs: Map<number, number> };
+type FileView = { change: FileChange; text?: string; head: FunctionInfo[]; base: BaseFunction[]; pairs: Map<number, number> };
 
 /** Head functions of a changed file (none when deleted), its base functions and how they pair. */
-function viewFile(input: CheckInput, change: FileChange, warnings: string[]): FileView {
+function viewFile(input: ParseInput, change: FileChange): FileView {
 	const base = baseFunctionsFor(input, change.previousFile ?? change.file);
 	const text = change.deleted ? undefined : input.readCurrent(change.file);
 	if (text === undefined) return { change, head: [], base, pairs: new Map() };
-	const lines = input.coverage.get(path.resolve(input.repoRoot, change.file));
-	if (!looksSourceMapped(text, lines)) {
-		warnings.push(`${change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
-	}
-	const head = measureFile(input.repoRoot, change.file, text, input.coverage);
-	return { change, head, base, pairs: pairFunctions(head, base) };
+	const head = findFunctions(change.file, text);
+	return { change, text, head, base, pairs: pairFunctions(head, base) };
 }
 
 /** Base functions no head function paired with: removed, or moved elsewhere. */
@@ -89,13 +90,15 @@ function unpairedBase(views: FileView[]): BaseFunction[] {
 	});
 }
 
+type Moves = Map<FunctionInfo, BaseFunction>;
+
 /**
  * Unpaired head functions with the identical body of an unpaired base function moved there. Each
  * base function moves once, to a function of the same name first: a second copy is new.
  */
-function assignMoves(views: FileView[], leftovers: BaseFunction[]): Map<Measured, BaseFunction> {
+function assignMoves(views: FileView[], leftovers: BaseFunction[]): Moves {
 	const unpaired = views.flatMap((view) => view.head.filter((_, index) => !view.pairs.has(index)));
-	const moves = new Map<Measured, BaseFunction>();
+	const moves: Moves = new Map();
 	const taken = new Set<BaseFunction>();
 	for (const sameNameOnly of [true, false]) {
 		for (const fn of unpaired) {
@@ -112,7 +115,7 @@ function assignMoves(views: FileView[], leftovers: BaseFunction[]): Map<Measured
 }
 
 /** Paired with its base version: changed. Took over a removed function's body: moved. Else new. */
-function matchFor(view: FileView, fn: Measured, moves: Map<Measured, BaseFunction>): Match {
+function matchFor(view: FileView, fn: FunctionInfo, moves: Moves): Match {
 	const paired = view.pairs.get(view.head.indexOf(fn));
 	if (paired !== undefined) return { kind: 'changed', base: view.base[paired] };
 	const moved = moves.get(fn);
@@ -154,15 +157,30 @@ function lazyIn(input: CheckInput): (verdict: Verdict) => Verdict {
 const touchedPaths = (changes: FileChange[]) =>
 	[...new Set(changes.flatMap((change) => [change.file, change.previousFile].filter((file): file is string => Boolean(file))))];
 
-export function checkChange(input: CheckInput): CheckResult {
-	const isSource = sourceFileFilter(input.config);
-	const warnings: string[] = [];
-	const scored = input.changes.filter((change) => isSource(change.file) && packageFor(input.config, change.file));
-	const views = scored.map((change) => viewFile(input, change, warnings));
-	const moves = assignMoves(views, unpairedBase(views));
+/** The files of a change that are scored: source files inside a configured package. */
+export function scoredChanges(config: Config, changes: FileChange[]): FileChange[] {
+	const isSource = sourceFileFilter(config);
+	return changes.filter((change) => isSource(change.file) && packageFor(config, change.file));
+}
+
+/** The functions of a change and their base versions: what coverage cannot alter, so it is read once. */
+export type ParsedChange = { views: FileView[]; moves: Moves };
+
+export function parseChange(input: ParseInput): ParsedChange {
+	const views = scoredChanges(input.config, input.changes).map((change) => viewFile(input, change));
+	return { views, moves: assignMoves(views, unpairedBase(views)) };
+}
+
+export function checkChange(input: CheckInput, { views, moves }: ParsedChange = parseChange(input)): CheckResult {
+	const linesOf = (file: string) => input.coverage.get(path.resolve(input.repoRoot, file));
+	const warnings = views
+		.filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
+		.map((view) => `${view.change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
 	const verdicts = views
 		.flatMap((view) =>
-			touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(fn, matchFor(view, fn, moves), input.config.threshold))
+			touchedFunctions(view.head, view.change.addedLines).map((fn) =>
+				judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold)
+			)
 		)
 		.map(unmeasuredIn(input))
 		.map(lazyIn(input))

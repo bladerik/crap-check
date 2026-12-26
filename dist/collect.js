@@ -9,18 +9,15 @@ import { mergeCoverage, readCoverage } from './coverage.js';
 import { buildCommand, DEFAULT_TEST_GLOBS, relativeToPackage, runTests, testsImporting } from './runner.js';
 import { sourceFileFilter } from './tiers.js';
 function testsFor(options, pkg, own) {
-    const repoFiles = options.trackedFiles().filter((file) => packageFor(options.config, file) === pkg);
-    const packageRoot = path.resolve(options.root, pkg.root);
+    const repoFiles = options.tree.tracked().filter((file) => packageFor(options.config, file) === pkg);
+    const inRepo = (file) => path.relative(options.root, path.resolve(options.root, pkg.root, file));
     const isSource = sourceFileFilter(options.config);
     return testsImporting({
         packageFiles: relativeToPackage(options.root, pkg.root, repoFiles),
         testGlobs: pkg.tests ?? DEFAULT_TEST_GLOBS,
         changed: relativeToPackage(options.root, pkg.root, own),
-        read: (file) => {
-            const absolute = path.resolve(packageRoot, file);
-            return fs.existsSync(absolute) ? fs.readFileSync(absolute, 'utf8') : undefined;
-        },
-        isLinkingSource: (file) => isSource(path.relative(options.root, path.resolve(packageRoot, file))),
+        read: (file) => options.tree.read(inRepo(file)),
+        isLinkingSource: (file) => isSource(inRepo(file)),
         depth: pkg.testsDepth
     });
 }

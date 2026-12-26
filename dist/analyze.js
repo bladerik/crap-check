@@ -9,16 +9,17 @@ import { functionCoverage, looksSourceMapped } from './coverage.js';
 import { crapScore, round1 } from './crap.js';
 import { findFunctions } from './functions.js';
 import { reviewableFileFilter, sourceFileFilter, suggestTier } from './tiers.js';
+const measure = (fn, file, lines) => {
+    const coverage = functionCoverage(fn, lines);
+    return { ...fn, file, coverage, crap: round1(crapScore(fn.complexity, coverage)) };
+};
 /** Every function of one file with its coverage and CRAP. */
 export function measureFile(repoRoot, file, text, coverage) {
     const lines = coverage.get(path.resolve(repoRoot, file));
-    return findFunctions(file, text).map((fn) => {
-        const covered = functionCoverage(fn, lines);
-        return { ...fn, file, coverage: covered, crap: round1(crapScore(fn.complexity, covered)) };
-    });
+    return findFunctions(file, text).map((fn) => measure(fn, file, lines));
 }
 /** Base functions of a file, parsed from the base source; the baseline adds their CRAP by name. */
-export function baseFunctionsFor(input, baseFile) {
+function baseFunctionsFor(input, baseFile) {
     const text = input.readBase(baseFile);
     if (text === undefined)
         return [];
@@ -32,17 +33,13 @@ export function baseFunctionsFor(input, baseFile) {
     }));
 }
 /** Head functions of a changed file (none when deleted), its base functions and how they pair. */
-function viewFile(input, change, warnings) {
+function viewFile(input, change) {
     const base = baseFunctionsFor(input, change.previousFile ?? change.file);
     const text = change.deleted ? undefined : input.readCurrent(change.file);
     if (text === undefined)
         return { change, head: [], base, pairs: new Map() };
-    const lines = input.coverage.get(path.resolve(input.repoRoot, change.file));
-    if (!looksSourceMapped(text, lines)) {
-        warnings.push(`${change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
-    }
-    const head = measureFile(input.repoRoot, change.file, text, input.coverage);
-    return { change, head, base, pairs: pairFunctions(head, base) };
+    const head = findFunctions(change.file, text);
+    return { change, text, head, base, pairs: pairFunctions(head, base) };
 }
 /** Base functions no head function paired with: removed, or moved elsewhere. */
 function unpairedBase(views) {
@@ -114,14 +111,22 @@ function lazyIn(input) {
 }
 /** Every path the change touches, old paths of renames and deletions included. */
 const touchedPaths = (changes) => [...new Set(changes.flatMap((change) => [change.file, change.previousFile].filter((file) => Boolean(file))))];
-export function checkChange(input) {
-    const isSource = sourceFileFilter(input.config);
-    const warnings = [];
-    const scored = input.changes.filter((change) => isSource(change.file) && packageFor(input.config, change.file));
-    const views = scored.map((change) => viewFile(input, change, warnings));
-    const moves = assignMoves(views, unpairedBase(views));
+/** The files of a change that are scored: source files inside a configured package. */
+export function scoredChanges(config, changes) {
+    const isSource = sourceFileFilter(config);
+    return changes.filter((change) => isSource(change.file) && packageFor(config, change.file));
+}
+export function parseChange(input) {
+    const views = scoredChanges(input.config, input.changes).map((change) => viewFile(input, change));
+    return { views, moves: assignMoves(views, unpairedBase(views)) };
+}
+export function checkChange(input, { views, moves } = parseChange(input)) {
+    const linesOf = (file) => input.coverage.get(path.resolve(input.repoRoot, file));
+    const warnings = views
+        .filter((view) => view.text !== undefined && !looksSourceMapped(view.text, linesOf(view.change.file)))
+        .map((view) => `${view.change.file}: coverage lines do not match the source (no source maps?); coverage may be wrong`);
     const verdicts = views
-        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(fn, matchFor(view, fn, moves), input.config.threshold)))
+        .flatMap((view) => touchedFunctions(view.head, view.change.addedLines).map((fn) => judge(measure(fn, view.change.file, linesOf(view.change.file)), matchFor(view, fn, moves), input.config.threshold)))
         .map(unmeasuredIn(input))
         .map(lazyIn(input))
         .sort((a, b) => severity[a.status] - severity[b.status] || b.crap - a.crap);
