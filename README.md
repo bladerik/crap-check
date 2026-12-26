@@ -84,9 +84,9 @@ needs `@vitest/coverage-v8`, jest has coverage built in.
 | `packages[].root` | Package directory. Monorepos list one entry per package. |
 | `packages[].test` | Runs the tests for the change, with coverage. `{files}` becomes the changed files, `{tests}` the test files that mention them, both relative to `root`. |
 | `packages[].testFirst` | Optional quicker first run, usually `vitest run … {tests}`. What passes with its coverage passes; `test` runs only for files where something still fails. See "Which tests run". |
-| `packages[].tests` | Globs of test files for `{tests}`, relative to `root`. Default `**/*.{test,spec}.*`. `{tests}` sees only the package's own tests, unless a glob starts in another folder: `../cli/test/**`, or `packages/cli/test/**` for the root package. |
+| `packages[].tests` | Globs of test files for `{tests}`, relative to `root`. Default `**/*.{test,spec}.*`. `{tests}` sees only the package's own tests, unless a glob starts with another folder's literal name (no `{a,b}` first): `../cli/test/**`, or `packages/cli/test/**` for the root package. |
 | `packages[].threshold` | CRAP limit for the files of this package, instead of the global one. |
-| `packages[].testsDepth` | `{tests}`: 1 = tests that mention a changed module; 2 (default) = also tests of modules that mention it. |
+| `packages[].testsDepth` | `{tests}` in `test` (`testFirst` always uses 1): 1 = tests that mention a changed module; 2 (default) = also tests of modules that mention it. |
 | `packages[].testAll` | Runs the whole suite with coverage, for `baseline` and `--all`. |
 | `packages[].coverage` | The report the test command writes (`lcov.info` or `coverage-final.json`), relative to `root`. |
 | `concurrency` | Packages whose tests run at the same time. Default 1: a test runner usually takes every core already, and suites may share a port or a database. Try 2 when the packages are independent. |
@@ -223,7 +223,7 @@ With `testFirst`, those files first get the narrow run. Fewer tests can only mea
 function that passes with it passes for sure; `test` (the runner's "related tests") runs only for the
 files where something still fails, and its coverage decides. Any subset works, so make it much cheaper
 than `test`, or a change that still fails pays for both: take the tests that name the changed module
-(`{tests}`, `testsDepth: 1` in a tightly coupled suite) and leave out slow browser or render tests
+(`{tests}`) and leave out slow browser or render tests
 through the package's `tests` globs, for example `["**/!(*-stage|*-e2e).test.ts"]`. A test suite where most modules import
 each other makes "related" close to the whole suite; `testFirst` over `{tests}` keeps most checks to a
 few test files:

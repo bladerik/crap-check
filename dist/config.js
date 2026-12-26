@@ -63,9 +63,10 @@ export const thresholdFor = (config, file) => packageFor(config, file)?.threshol
  */
 export function coverageOutput(config) {
     const outputs = config.packages.map((pkg) => {
-        const report = path.posix.normalize(path.posix.join(pkg.root, pkg.coverage));
+        const root = path.posix.join(pkg.root.replace(/\/+$/, ''));
+        const report = path.posix.join(root, pkg.coverage);
         const folder = path.posix.dirname(report);
-        return { report, folder: folder === path.posix.normalize(pkg.root) ? undefined : `${folder}/` };
+        return { report, folder: folder === root ? undefined : `${folder}/` };
     });
     return (file) => outputs.some(({ report, folder }) => file === report || (folder !== undefined && file.startsWith(folder)));
 }

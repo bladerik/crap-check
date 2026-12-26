@@ -73,6 +73,19 @@ describe('checking the same code again', () => {
 		expect(output.join('\n')).not.toContain('Same code checked');
 	});
 
+	it('sees an uncommitted edit in a package whose root is written with a slash', async () => {
+		write('web/src/price.ts', branchy);
+		configure([
+			{ root: '.', coverage: 'lcov.info', test: covered },
+			{ root: 'web/', coverage: 'lcov.info', test: covered }
+		]);
+		commit('web');
+		await run();
+		write('web/src/price.ts', `${branchy}\n`);
+		await run();
+		expect(output.join('\n')).not.toContain('Same code checked');
+	});
+
 	it('runs the tests again with another config from outside the commit', async () => {
 		await run();
 		const other = path.join(repo, '.git/other.json');
