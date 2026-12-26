@@ -40,7 +40,8 @@ function testsFor(options: CollectOptions, pkg: PackageConfig, own: string[]): s
 		changed: relativeToPackage(options.root, pkg.root, own),
 		read: (file) => options.tree.read(inRepo(file)),
 		isLinkingSource: (file) => isSource(inRepo(file)),
-		depth: pkg.testsDepth
+		// The first run is meant to be narrow: only tests that name the changed module.
+		depth: options.mode === 'testFirst' ? 1 : pkg.testsDepth
 	});
 }
 

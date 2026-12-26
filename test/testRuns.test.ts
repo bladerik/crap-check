@@ -52,6 +52,19 @@ describe('running tests only where coverage could change a verdict', () => {
 		expect(output.join('\n')).toContain('| 6.0 | 6 | 100% | `src/price.ts:1` price | ✓ new |');
 	});
 
+	it('gives testFirst only the tests that name the changed module, and test also those one module away', async () => {
+		configure({ testFirst: 'echo {tests} > first', test: `echo {tests} > wide; ${writes(full, 'ran')}` });
+		write('src/price.ts', branchy);
+		write('src/cart.ts', "import { price } from './price';\n");
+		write('src/price.test.ts', "import '../src/price';\n");
+		write('src/cart.test.ts', "import '../src/cart';\n");
+		commit('price, used by the cart');
+		expect(await run()).toBe(0);
+		const tests = (marker: string) => fs.readFileSync(path.join(repo, marker), 'utf8').trim();
+		expect(tests('first')).toBe('src/price.test.ts');
+		expect(tests('wide')).toBe('src/cart.test.ts src/price.test.ts');
+	});
+
 	it('runs test for what testFirst could not pass, and judges by its coverage', async () => {
 		configure({ testFirst: writes('DA:2,0\\n', 'first'), test: writes(full, 'wide') });
 		write('src/price.ts', branchy);

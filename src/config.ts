@@ -12,13 +12,14 @@ export type PackageConfig = {
 	 */
 	test?: string;
 	/**
-	 * Optional quicker first run, usually over `{tests}`. Its coverage is a lower bound, so whatever
-	 * passes with it passes; `test` runs only for files where something still fails.
+	 * Optional quicker first run, usually over `{tests}`, which here are only the tests that name a
+	 * changed module (depth 1). Its coverage is a lower bound, so whatever passes with it passes;
+	 * `test` runs only for files where something still fails.
 	 */
 	testFirst?: string;
 	/** Globs of test files, relative to `root`, searched for `{tests}`. */
 	tests?: string[];
-	/** `{tests}`: 1 = tests that mention the changed module, 2 (default) = also through one module between. */
+	/** `{tests}` in `test`: 1 = tests that mention the changed module, 2 (default) = also through one module between. */
 	testsDepth?: number;
 	/** Runs the whole test suite with coverage, for `crap-check baseline` and `--all`. */
 	testAll?: string;
