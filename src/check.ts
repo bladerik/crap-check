@@ -70,7 +70,7 @@ function coverageOfFiles(root: string, from: LineCoverage, files: Iterable<strin
  * coverage, and only when its own package wrote a report (another package's tests reaching it do
  * not settle it); a file sent on gets the full run's coverage or, missing from it, none.
  */
-function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverage'>, judge: Judge, pending: string[]): Measurement {
+async function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverage'>, judge: Judge, pending: string[]): Promise<Measurement> {
 	const { repoRoot: root, config } = input;
 	const full = new Set<string>();
 	const partial = new Set<string>();
@@ -78,7 +78,7 @@ function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverage'>, j
 	const collect = (files: string[], mode: 'test' | 'testFirst') =>
 		collectCoverage({ root, config, files, mode, run: true, tree });
 	const first = pending.filter((file) => packageFor(config, file)?.testFirst);
-	const narrow = first.length ? collect(first, 'testFirst') : { coverage: new Map() as LineCoverage, warnings: [] as string[], reported: [] as string[] };
+	const narrow = first.length ? await collect(first, 'testFirst') : { coverage: new Map() as LineCoverage, warnings: [] as string[], reported: [] as string[] };
 	const failing = new Set(pendingFiles(judge({ coverage: narrow.coverage }), config.threshold));
 	const reported = new Set(narrow.reported);
 	for (const file of first) if (!failing.has(file) && reported.has(packageFor(config, file)!.root)) partial.add(file);
@@ -86,7 +86,7 @@ function measureLazily(tree: WorkingTree, input: Omit<CheckInput, 'coverage'>, j
 	coverageOfFiles(root, narrow.coverage, partial, coverage);
 	const rest = pending.filter((file) => !partial.has(file));
 	if (rest.length === 0) return { coverage, warnings: narrow.warnings, coverageOf };
-	const wide = collect(rest, 'test');
+	const wide = await collect(rest, 'test');
 	for (const file of rest) full.add(file);
 	coverageOfFiles(root, wide.coverage, rest, coverage);
 	return { coverage, warnings: [...narrow.warnings, ...wide.warnings], unmeasured: wide.unmeasured, coverageOf };
@@ -101,7 +101,7 @@ function readersFor(root: string, baseSha: string, ref: string | undefined, chan
 	return { readBase, readCurrent: (file) => head.get(file) };
 }
 
-export function runCheck(root: string, config: Config, options: Options): number {
+export async function runCheck(root: string, config: Config, options: Options): Promise<number> {
 	const baseSha = mergeBase(root, options.base ?? config.base, options.ref);
 	const changes = changedFiles(root, baseSha, options.ref);
 	const tree = workingTree(root);
@@ -121,9 +121,9 @@ export function runCheck(root: string, config: Config, options: Options): number
 	const pending = pendingFiles(atZero, config.threshold);
 	// --no-run reads the reports on disk for every touched file: they cost nothing.
 	const collected: Measurement = !options.run
-		? collectCoverage({ root, config, files: filesOf(atZero.verdicts), mode: 'test', run: false, tree })
+		? await collectCoverage({ root, config, files: filesOf(atZero.verdicts), mode: 'test', run: false, tree })
 		: pending.length
-			? measureLazily(tree, input, judge, pending)
+			? await measureLazily(tree, input, judge, pending)
 			: { coverage: new Map(), warnings: [], coverageOf: () => 'none' };
 	const result = judge(collected);
 	result.warnings.unshift(...collected.warnings);

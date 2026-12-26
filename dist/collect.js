@@ -22,7 +22,7 @@ function testsFor(options, pkg, own) {
     });
 }
 /** Runs the package's tests, so that a fresh report can be read. */
-function runPackage(options, pkg, report, warnings) {
+async function runPackageTests(options, pkg, report, warnings) {
     const command = pkg[options.mode];
     if (!options.run)
         return 'ran';
@@ -35,37 +35,59 @@ function runPackage(options, pkg, report, warnings) {
     const tests = command.includes('{tests}') ? testsFor(options, pkg, own) : [];
     if (command.includes('{tests}') && tests.length === 0)
         return 'untested'; // no test reaches the change
-    const result = runTests(buildCommand(command, relativeToPackage(options.root, pkg.root, own), tests), path.resolve(options.root, pkg.root));
+    const result = await runTests(buildCommand(command, relativeToPackage(options.root, pkg.root, own), tests), path.resolve(options.root, pkg.root));
     if (!result.ok) {
         const tail = result.output.trim().split('\n').slice(-8).join('\n');
         warnings.push(`tests failed in ${pkg.root}; coverage may be incomplete:\n${tail}`);
     }
     return 'ran';
 }
-export function collectCoverage(options) {
-    const coverage = new Map();
+const reportOf = (options, pkg) => path.resolve(options.root, pkg.root, pkg.coverage);
+async function measurePackage(options, pkg) {
+    const report = reportOf(options, pkg);
     const warnings = [];
-    const unmeasured = [];
-    const reported = [];
-    const packages = options.mode === 'testAll' ? options.config.packages : [...new Set(options.files.map((file) => packageFor(options.config, file)))];
-    for (const pkg of packages) {
-        if (!pkg)
-            continue;
-        const packageRoot = path.resolve(options.root, pkg.root);
-        const report = path.resolve(packageRoot, pkg.coverage);
-        const outcome = runPackage(options, pkg, report, warnings);
-        if (outcome !== 'ran')
-            continue;
-        if (fs.existsSync(report)) {
-            mergeCoverage(coverage, readCoverage(report, packageRoot));
-            reported.push(pkg.root);
+    const outcome = await runPackageTests(options, pkg, report, warnings);
+    if (outcome !== 'ran' || !fs.existsSync(report))
+        return { pkg, outcome, warnings };
+    return { pkg, outcome, warnings, coverage: readCoverage(report, path.resolve(options.root, pkg.root)) };
+}
+/** Runs `work` for every item, at most `limit` at a time; the results keep the order of the items. */
+export async function inParallel(items, limit, work) {
+    const results = [];
+    const queue = items.entries();
+    const worker = async () => {
+        for (const [index, item] of queue)
+            results[index] = await work(item);
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+}
+/** Runners empty their report folder first, so packages that share one take turns whatever the limit. */
+function packagesAtOnce(options, packages) {
+    const folders = new Set(packages.map((pkg) => path.dirname(reportOf(options, pkg))));
+    return folders.size < packages.length ? 1 : options.config.concurrency;
+}
+/** The packages whose tests to run: all of them, or those with a changed file. */
+function packagesToRun({ config, files, mode }) {
+    if (mode === 'testAll')
+        return config.packages;
+    return [...new Set(files.map((file) => packageFor(config, file)))].filter((pkg) => pkg !== undefined);
+}
+export async function collectCoverage(options) {
+    const packages = packagesToRun(options);
+    const collected = { coverage: new Map(), warnings: [], unmeasured: [], reported: [] };
+    for (const { pkg, outcome, coverage, warnings } of await inParallel(packages, packagesAtOnce(options, packages), (pkg) => measurePackage(options, pkg))) {
+        collected.warnings.push(...warnings);
+        if (coverage) {
+            mergeCoverage(collected.coverage, coverage);
+            collected.reported.push(pkg.root);
         }
         // A first run without a report only sends its files on to the full run.
-        else if (options.mode !== 'testFirst') {
-            unmeasured.push(pkg.root);
-            warnings.push(`no coverage report at ${path.relative(options.root, report) || report}: the tests did not start or wrote no coverage ` +
+        else if (outcome === 'ran' && options.mode !== 'testFirst') {
+            collected.unmeasured.push(pkg.root);
+            collected.warnings.push(`no coverage report at ${path.relative(options.root, reportOf(options, pkg))}: the tests did not start or wrote no coverage ` +
                 '(missing dependencies or coverage provider?). Functions there are not measured.');
         }
     }
-    return { coverage, warnings, unmeasured, reported };
+    return collected;
 }

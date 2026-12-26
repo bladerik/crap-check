@@ -1,5 +1,5 @@
 /** Runs a package's test command with coverage. */
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import picomatch from 'picomatch';
 
@@ -21,9 +21,17 @@ export function buildCommand(template: string, files: string[], tests: string[] 
 
 export type RunResult = { ok: boolean; output: string };
 
-export function runTests(command: string, cwd: string): RunResult {
-	const result = spawnSync(command, { cwd, shell: true, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-	return { ok: result.status === 0, output: `${result.stdout ?? ''}${result.stderr ?? ''}` };
+/** Without stdin: a git hook's own input must not reach the tests. */
+export function runTests(command: string, cwd: string): Promise<RunResult> {
+	return new Promise((resolve) => {
+		const child = spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
+		const stdout: Buffer[] = [];
+		const stderr: Buffer[] = [];
+		child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+		child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+		child.on('error', (error) => resolve({ ok: false, output: error.message }));
+		child.on('close', (code) => resolve({ ok: code === 0, output: Buffer.concat([...stdout, ...stderr]).toString('utf8') }));
+	});
 }
 
 /** Repo-relative files made relative to the package root, as test runners expect them. */

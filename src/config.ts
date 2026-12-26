@@ -44,6 +44,8 @@ export type Config = {
 	exclude: string[];
 	excludeDefaults?: boolean;
 	packages: PackageConfig[];
+	/** Packages whose tests run at the same time. */
+	concurrency: number;
 	/** Most demanding first: the first tier matching any changed file is suggested. */
 	reviewTiers: ReviewTier[];
 };
@@ -53,6 +55,8 @@ export const CONFIG_FILE = 'crap.config.json';
 export const DEFAULTS: Omit<Config, 'packages'> = {
 	threshold: 30,
 	base: 'origin/main',
+	// One at a time: a test runner already uses every core, and suites may share a port or a database.
+	concurrency: 1,
 	include: ['**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}'],
 	exclude: [
 		'**/node_modules/**',
@@ -83,6 +87,9 @@ export function loadConfig(repoRoot: string, file = CONFIG_FILE, readText?: (fil
 	if (raw.exclude && raw.excludeDefaults !== false) config.exclude = [...DEFAULTS.exclude, ...raw.exclude];
 	if (!Array.isArray(config.packages) || config.packages.length === 0) {
 		throw new Error(`${file}: "packages" must list at least one package`);
+	}
+	if (!Number.isInteger(config.concurrency) || config.concurrency < 1) {
+		throw new Error(`${file}: "concurrency" must be a whole number from 1`);
 	}
 	return config;
 }

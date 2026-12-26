@@ -24,18 +24,18 @@ function version(): string {
 }
 
 /** Every function of the project; packages that wrote no coverage report are left out and listed. */
-function measureAll(root: string, config: Config, run: boolean) {
+async function measureAll(root: string, config: Config, run: boolean) {
 	const tree = workingTree(root);
 	const isSource = sourceFileFilter(config);
 	const files = tree.tracked().filter((file) => isSource(file) && packageFor(config, file));
-	const { coverage, warnings, unmeasured } = collectCoverage({ root, config, files, mode: 'testAll', run, tree });
+	const { coverage, warnings, unmeasured } = await collectCoverage({ root, config, files, mode: 'testAll', run, tree });
 	const measured = files.filter((file) => !unmeasured.includes(packageFor(config, file)?.root ?? ''));
 	const functions = measured.flatMap((file) => measureFile(root, file, tree.read(file) ?? '', coverage));
 	return { functions, warnings, unmeasured };
 }
 
-function runBaseline(root: string, config: Config, options: Options): number {
-	const { functions, warnings, unmeasured } = measureAll(root, config, options.run);
+async function runBaseline(root: string, config: Config, options: Options): Promise<number> {
+	const { functions, warnings, unmeasured } = await measureAll(root, config, options.run);
 	if (unmeasured.length) {
 		for (const warning of warnings) console.error(`Warning: ${warning}`);
 		console.error(`crap-check: no baseline written: ${unmeasured.join(', ')} wrote no coverage report`);
@@ -52,8 +52,8 @@ function runBaseline(root: string, config: Config, options: Options): number {
 	return 0;
 }
 
-function runAll(root: string, config: Config, options: Options): number {
-	const { functions, warnings, unmeasured } = measureAll(root, config, options.run);
+async function runAll(root: string, config: Config, options: Options): Promise<number> {
+	const { functions, warnings, unmeasured } = await measureAll(root, config, options.run);
 	console.log(topReport(functions, options.limit));
 	if (unmeasured.length) console.log(`\nNot measured (no coverage report, left out): ${unmeasured.join(', ')}`);
 	for (const warning of warnings) console.error(`Warning: ${warning}`);
@@ -64,7 +64,7 @@ function runAll(root: string, config: Config, options: Options): number {
 const isInternal = (error: unknown) =>
 	error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError || !(error instanceof Error);
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
 	try {
 		const options = parseArgs(argv);
 		if (options.command === 'help' || options.command === 'version') {
@@ -74,8 +74,8 @@ export function main(argv: string[]): number {
 		const root = repoRoot(process.cwd());
 		const ref = options.ref;
 		const config = loadConfig(root, options.config, ref ? (file) => fileAt(root, ref, file) : undefined);
-		if (options.command === 'baseline') return runBaseline(root, config, options);
-		return options.all ? runAll(root, config, options) : runCheck(root, config, options);
+		if (options.command === 'baseline') return await runBaseline(root, config, options);
+		return options.all ? await runAll(root, config, options) : await runCheck(root, config, options);
 	} catch (error) {
 		console.error(`crap-check: ${error instanceof Error ? error.message : String(error)}`);
 		if (isInternal(error)) {
@@ -87,4 +87,4 @@ export function main(argv: string[]): number {
 }
 
 const invokedDirectly = process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
-if (invokedDirectly) process.exitCode = main(process.argv.slice(2));
+if (invokedDirectly) process.exitCode = await main(process.argv.slice(2));
